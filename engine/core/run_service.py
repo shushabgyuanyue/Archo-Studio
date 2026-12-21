@@ -25,6 +25,15 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .config import get_data_dir, load_strategy, now_iso
+from .focus_enrichment import (
+    analyze_5m_structure,
+    build_focus_annotations_and_watch_lines,
+    build_operation_rehearsal,
+    build_stage2_exclusion_breakdown,
+    fetch_5m_klines_eastmoney,
+    save_watch_lines_for_symbol,
+)
+from .local_kline_store import compare_local_vs_iwencai, screen_local_universe
 from .strategy_engine import evaluate_stage2_stock
 from .ths_screener import (
     ensure_default_replay_pack,
@@ -39,6 +48,7 @@ _RUN_LOCK = threading.RLock()
 SOURCE_LABELS = {
     "iwencai_live": "问财直读",
     "iwencai_import": "问财导入",
+    "local_db": "自建库初筛",
     "demo": "演示",
 }
 
@@ -246,19 +256,22 @@ def start_screening_run(
     idempotency_key: Optional[str] = None,
     auto_finalize: bool = True,
     fetch_klines_for_import: bool = True,
+    enrich_focus_5m: bool = False,
+    compare_with_local_db: bool = False,
     kline_fetcher: Optional[Any] = None,
+    kline_5m_fetcher: Optional[Any] = None,
     iwencai_fetcher: Optional[Any] = None,
     data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Execute Stage 1 (Tonghuashun iWenCai ONLY) -> programmatic Stage 2 -> atomic persistence.
+    """Execute Stage 1 (iWenCai or local DB) -> programmatic Stage 2 -> focus enrichment -> atomic persistence.
 
-    - `source_mode`: `iwencai_live` | `iwencai_import` | `demo`.
+    - `source_mode`: `iwencai_live` | `iwencai_import` | `local_db` | `demo`.
     - Duplicate `idempotency_key` returns the existing `run_id` without creating duplicate runs.
     - If `iwencai_live` fails, marks run as `failed` with explicit error (`问财未取得结果`) —
       never switches to Eastmoney, never backfills old lists, never uses demo as real data.
     """
     if source_mode not in SOURCE_LABELS:
-        raise ValueError(f"不支持的 source_mode: {source_mode}（仅允许 iwencai_live / iwencai_import / demo）")
+        raise ValueError(f"不支持的 source_mode: {source_mode}（仅允许 iwencai_live / iwencai_import / local_db / demo）")
 
     # Resolve strategy version strictly from versioned YAML (single source of truth)
     ver = version or "v1.2"
@@ -393,6 +406,14 @@ def start_screening_run(
                     "bars": bars,
                     "data_time": bar_time,
                 })
+    elif source_mode == "local_db":
+        res = screen_local_universe(stage2_rules, trade_date=trade_date, max_candidates=max(max_candidates, 1200), data_dir=data_dir)
+        stage1_ok = bool(res.get("ok"))
+        stage1_status = "ok" if stage1_ok else "local_db_empty"
+        stage1_error = res.get("error")
+        data_as_of = res.get("trade_date") or queried_at
+        if stage1_ok:
+            raw_stage1_rows = res.get("candidates") or []
     elif source_mode == "iwencai_live":
         res = fetch_iwc(query, max_candidates=max_candidates)
         stage1_ok = bool(res.get("ok"))
@@ -416,13 +437,56 @@ def start_screening_run(
         else:
             stage1_error = f"问财未取得结果：{stage1_error or '同花顺问财不可用（未切东方财富、未回填旧名单、未用演示冒充）'}"
 
-    # --- Execute programmatic Stage 2 ---
+    # --- Execute programmatic Stage 2 + Focus-Only 5-primitive annotations, 5m structure & rehearsal ---
     evaluated: List[Dict[str, Any]] = []
+    fetch_5m = kline_5m_fetcher or fetch_5m_klines_eastmoney
     if stage1_ok:
         for row in raw_stage1_rows:
             ev = evaluate_stage2_stock(row, stage2_rules)
             raw_copy = {k: v for k, v in row.items() if k != "bars"}
-            evaluated.append(_normalize_candidate_record(ev, raw_copy))
+            cand = _normalize_candidate_record(ev, raw_copy)
+            if cand["decision"] == "入选" and cand.get("bars"):
+                enriched = build_focus_annotations_and_watch_lines(cand["symbol"], cand["bars"], cand.get("metrics"))
+                cand["annotations"] = enriched["annotations"]
+                cand["watch_lines"] = enriched["watch_lines"]
+                cand["drift"] = enriched["drift"]
+                if enrich_focus_5m:
+                    m5_res = fetch_5m(cand["symbol"])
+                    m5_bars = m5_res.get("bars") or [] if m5_res and m5_res.get("ok") else []
+                    m5_info = analyze_5m_structure(m5_bars)
+                    cand["bars_5m"] = m5_bars
+                    cand["m5_analysis"] = m5_info
+                else:
+                    cand["bars_5m"] = []
+                    cand["m5_analysis"] = {"available": False, "status": "未请求", "summary": "按需开启5分钟维度时加载"}
+                cand["operation_rehearsal"] = build_operation_rehearsal(
+                    cand["symbol"], cand["name"], cand["watch_lines"], cand["m5_analysis"]
+                )
+                save_watch_lines_for_symbol(
+                    cand["symbol"],
+                    cand["name"],
+                    cand["watch_lines"],
+                    cand["annotations"],
+                    strategy["id"],
+                    strategy.get("version", ver),
+                    cand["bars"][-1]["date"],
+                    data_dir=data_dir,
+                )
+            else:
+                # Non-focus stocks skip heavy drawing & 5m fetching; trim bars for large pools to keep JSON lean
+                cand["annotations"] = []
+                cand["watch_lines"] = []
+                cand["bars_5m"] = []
+                if len(raw_stage1_rows) > 40:
+                    cand["bars"] = []
+            evaluated.append(cand)
+
+    stage2_summary = build_stage2_exclusion_breakdown(evaluated)
+    local_vs_iwencai = None
+    if stage1_ok and compare_with_local_db and source_mode in ("iwencai_live", "iwencai_import"):
+        loc_res = screen_local_universe(stage2_rules, trade_date=trade_date, max_candidates=1200, data_dir=data_dir)
+        if loc_res.get("ok"):
+            local_vs_iwencai = compare_local_vs_iwencai(loc_res.get("candidates") or [], raw_stage1_rows)
 
     with _RUN_LOCK:
         run_obj = _read_json_readonly(_run_path(run_id, data_dir)) or initial_run
@@ -432,10 +496,12 @@ def start_screening_run(
         run_obj["stage1"]["ok"] = stage1_ok
         run_obj["stage1"]["status"] = stage1_status
         run_obj["stage1"]["error"] = stage1_error
+        run_obj["stage1"]["local_vs_iwencai"] = local_vs_iwencai
         run_obj["stage1"]["raw_candidates"] = [
             {k: v for k, v in r.items() if k != "bars"} for r in raw_stage1_rows
         ]
         run_obj["candidates"] = evaluated
+        run_obj["stage2_summary"] = stage2_summary
         run_obj["counts"] = _recompute_counts(evaluated, len(raw_stage1_rows))
 
         if not stage1_ok:
@@ -577,11 +643,16 @@ def submit_stage2_judgments(
                 cand["evidence_refs"] = list(j["evidence_refs"])
             if j.get("still_to_confirm") is not None:
                 cand["still_to_confirm"] = list(j["still_to_confirm"])
+            if j.get("annotations") is not None:
+                cand["annotations"] = list(j["annotations"])
+            if j.get("operation_rehearsal") is not None:
+                cand["operation_rehearsal"] = dict(j["operation_rehearsal"])
             cand["agent_judged"] = True
             cand["agent_judged_at"] = now_iso()
             updated_syms.append(sym)
 
         run["counts"] = _recompute_counts(run.get("candidates") or [], len(run["stage1"].get("raw_candidates") or []))
+        run["stage2_summary"] = build_stage2_exclusion_breakdown(run.get("candidates") or [])
         if finalize:
             run["status"] = "completed"
             run["status_label"] = "已完成"
@@ -653,4 +724,44 @@ def get_run_readonly(run_id: Optional[str] = None, data_dir: Optional[Path] = No
         "latest_success_run_id": succ_id,
         "previous_success": prev_success,
         "runs": runs_summary,
+    }
+
+
+def search_run_candidates_readonly(
+    query: str,
+    run_id: Optional[str] = None,
+    limit: int = 20,
+    data_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Pure read-only search across ALL candidates (including excluded) of a run by symbol or name."""
+    res = get_run_readonly(run_id=run_id, data_dir=data_dir)
+    if not res.get("ok") or res.get("empty"):
+        return {"ok": False, "error": res.get("error") or "暂无已保存的运行记录", "matches": []}
+
+    run = res["run"]
+    q = (query or "").strip().lower()
+    matches = []
+    for c in run.get("candidates") or []:
+        if not q or q in c["symbol"].lower() or q in (c.get("name") or "").lower():
+            matches.append({
+                "symbol": c["symbol"],
+                "name": c["name"],
+                "decision": c["decision"],
+                "latest_price": c.get("latest_price"),
+                "change_pct": c.get("change_pct"),
+                "short_reason": c.get("short_reason"),
+                "exclude_reason": c.get("exclude_reason"),
+                "why_included": c.get("why_included"),
+                "still_to_confirm": c.get("still_to_confirm") or [],
+                "stage1_raw": c.get("stage1_raw") or {},
+            })
+            if len(matches) >= max(1, limit):
+                break
+    return {
+        "ok": True,
+        "run_id": run["run_id"],
+        "query": query,
+        "total_pool": len(run.get("candidates") or []),
+        "match_count": len(matches),
+        "matches": matches,
     }

@@ -20,6 +20,7 @@ from core.run_service import (
     get_run_candidate_evidence,
     get_run_readonly,
     list_runs_readonly,
+    search_run_candidates_readonly,
     start_screening_run,
     submit_stage2_judgments,
 )
@@ -289,6 +290,8 @@ def cmd_run(args: argparse.Namespace) -> None:
             import_text=args.text,
             idempotency_key=args.idempotency_key,
             auto_finalize=not args.await_agent,
+            enrich_focus_5m=args.enrich_5m,
+            compare_with_local_db=args.compare_local,
         )
         run = res["run"]
         _emit({
@@ -302,8 +305,15 @@ def cmd_run(args: argparse.Namespace) -> None:
             "source_label": run["stage1"]["source_label"],
             "data_as_of": run.get("data_as_of"),
             "counts": run.get("counts"),
+            "stage2_summary": run.get("stage2_summary"),
+            "local_vs_iwencai": run["stage1"].get("local_vs_iwencai"),
             "focus": [
-                {"symbol": c["symbol"], "name": c["name"], "short_reason": c["short_reason"]}
+                {
+                    "symbol": c["symbol"],
+                    "name": c["name"],
+                    "short_reason": c["short_reason"],
+                    "operation_rehearsal": c.get("operation_rehearsal"),
+                }
                 for c in run.get("candidates", [])
                 if c["decision"] == "入选"
             ],
@@ -322,6 +332,8 @@ def cmd_run(args: argparse.Namespace) -> None:
         _emit(res, exit_code=0 if res.get("ok") else 1)
     elif args.action == "list":
         _emit(list_runs_readonly(limit=args.limit))
+    elif args.action == "search":
+        _emit(search_run_candidates_readonly(args.query or "", run_id=args.run_id, limit=args.limit))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -427,16 +439,19 @@ def build_parser() -> argparse.ArgumentParser:
     arc.set_defaults(func=cmd_archive)
 
     rn = sub.add_parser("run", help="共用单次运行服务（与 MCP 同一条链路，按 run_id 原子保存）")
-    rn.add_argument("action", choices=["start", "candidates", "judge", "get", "list"])
+    rn.add_argument("action", choices=["start", "candidates", "judge", "get", "list", "search"])
     rn.add_argument("--run-id", dest="run_id", default=None)
     rn.add_argument("--strategy", default="limit-up-tight")
     rn.add_argument("--version", default=None)
-    rn.add_argument("--source-mode", dest="source_mode", choices=["iwencai_live", "iwencai_import", "demo"], default="iwencai_live")
+    rn.add_argument("--source-mode", dest="source_mode", choices=["iwencai_live", "iwencai_import", "local_db", "demo"], default="iwencai_live")
     rn.add_argument("--date", default=None)
     rn.add_argument("--file", default=None)
     rn.add_argument("--text", default=None)
+    rn.add_argument("--query", default="")
     rn.add_argument("--idempotency-key", dest="idempotency_key", default=None)
     rn.add_argument("--await-agent", dest="await_agent", action="store_true")
+    rn.add_argument("--enrich-5m", dest="enrich_5m", action="store_true")
+    rn.add_argument("--compare-local", dest="compare_local", action="store_true")
     rn.add_argument("--symbol", default=None)
     rn.add_argument("--judgments-json", dest="judgments_json", default="[]")
     rn.add_argument("--judgments-file", dest="judgments_file", default=None)

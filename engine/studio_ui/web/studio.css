@@ -178,6 +178,23 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .stock-row-pct { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stock-row-reason { margin-top: 3px; font-size: 11.5px; color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sidebar-footer { padding-top: 10px; border-top: 1px solid #e6e6e6; }
+.list-sec-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 6px; font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
+.breakdown-list { display: flex; flex-direction: column; gap: 7px; padding: 2px 4px; }
+.bd-row { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; }
+.bd-top { display: flex; justify-content: space-between; gap: 6px; color: var(--ink-primary); }
+.bd-bar { height: 5px; border-radius: 999px; background: #e8e8ec; overflow: hidden; }
+.bd-fill { height: 100%; background: #8e8e93; border-radius: 999px; }
+.pool-search-box { margin-bottom: 10px; padding: 6px; border-radius: 10px; background: #ffffff; border: 1px solid var(--line-strong); max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.pool-hit { width: 100%; border: 0; background: transparent; text-align: left; padding: 6px; border-radius: 7px; cursor: pointer; font-size: 12px; }
+.pool-hit:hover { background: var(--bg-subtle); }
+.seg-group { display: inline-flex; background: var(--bg-subtle); padding: 3px; border-radius: 9px; gap: 2px; }
+.seg-item { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; font-size: 12px; color: var(--ink-secondary); cursor: pointer; }
+.seg-item.active { background: #ffffff; color: var(--ink-primary); font-weight: 600; }
+.drift-badge { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--down-bg); color: var(--down); }
+.drift-badge.needs-redraw { background: var(--warn-bg); color: var(--warn); }
+.rehearsal-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: #fafafa; font-size: 12.5px; line-height: 1.5; }
+.rehearsal-card > div { display: flex; flex-direction: column; gap: 2px; }
+.warn-ink { color: var(--warn); font-weight: 550; }
 
 /* 主画布与顶栏（64px） */
 .main-canvas { display: flex; flex-direction: column; min-width: 0; height: 100%; background: var(--bg-canvas); overflow: hidden; }

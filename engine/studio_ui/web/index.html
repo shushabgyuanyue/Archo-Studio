@@ -30,21 +30,30 @@
         </nav>
       </div>
 
-      <!-- 左侧重点名单区（按 run_id 只读展示） -->
+      <!-- 左侧重点名单 + 二筛排除原因占比 + 全池搜索（不堆千只全量列表） -->
       <div id="sidebarWatchlist" class="sidebar-watchlist">
         <label class="search-box">
           <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-          <input id="watchlistSearch" type="search" placeholder="搜索代码或简称" autocomplete="off" />
+          <input id="watchlistSearch" type="search" placeholder="搜全池任意代码或简称" autocomplete="off" />
         </label>
 
-        <div class="decision-tabs" role="tablist" aria-label="候选分类">
-          <button type="button" class="d-tab active" data-decision="入选">重点 <span id="cntFocus">0</span></button>
-          <button type="button" class="d-tab" data-decision="待核实">待核实 <span id="cntUnverified">0</span></button>
-          <button type="button" class="d-tab" data-decision="排除">排除 <span id="cntExcluded">0</span></button>
+        <div id="poolSearchBox" class="pool-search-box hidden"></div>
+
+        <div class="list-sec-head">
+          <span>重点标的（入选）</span>
+          <span id="cntFocus" class="muted-text">0</span>
         </div>
 
         <div id="watchlistScroll" class="watchlist-scroll">
           <div id="candidateList" class="stock-list"></div>
+
+          <div id="breakdownBox" class="breakdown-box hidden">
+            <div class="list-sec-head" style="margin-top:12px;">
+              <span>二筛排除原因占比</span>
+              <span id="cntNonFocus" class="muted-text">0</span>
+            </div>
+            <div id="breakdownList" class="breakdown-list"></div>
+          </div>
         </div>
 
         <div class="sidebar-footer">
@@ -115,8 +124,12 @@
                 </div>
               </div>
               <div class="chart-controls">
-                <span id="zoomHint" class="muted-text">滚轮缩放</span>
-                <button type="button" id="btnResetZoom" class="btn btn-subtle btn-sm">重置缩放</button>
+                <span id="driftStatusBadge" class="drift-badge hidden">--</span>
+                <div class="seg-group" role="group" aria-label="图表维度">
+                  <button type="button" class="seg-item active" data-period="daily">日K</button>
+                  <button type="button" class="seg-item" data-period="5m">5分钟</button>
+                </div>
+                <button type="button" id="btnResetZoom" class="btn btn-subtle btn-sm">重置</button>
               </div>
             </div>
 
@@ -145,9 +158,22 @@
             </div>
 
             <div class="rail-scroll" id="evidenceScroll">
+              <section id="rehearsalSection" class="evidence-section hidden">
+                <h3>操作预演</h3>
+                <div class="rehearsal-card">
+                  <div><span class="meta-k">触发条件</span><span id="rhTrigger">--</span></div>
+                  <div><span class="meta-k">观察参考区</span><span id="rhEntry">--</span></div>
+                  <div><span class="meta-k">5分钟核对</span><span id="rhConfirm5m">--</span></div>
+                  <div><span class="meta-k">不做 / 防守</span><span id="rhNoAct" class="warn-ink">--</span></div>
+                </div>
+              </section>
+
+              <div id="rehearsalDivider" class="rail-divider hidden"></div>
+
               <section class="evidence-section">
                 <h3 id="whyHeading">为什么入选</h3>
                 <p id="whyBodyText" class="evidence-text">--</p>
+                <p id="m5SummaryText" class="muted-text hidden" style="margin:0 0 8px;"></p>
                 <ul id="evidenceRefsList" class="evidence-list"></ul>
               </section>
 
@@ -161,10 +187,11 @@
               <div class="rail-divider"></div>
 
               <section class="evidence-section">
-                <h3>问财原始证据</h3>
+                <h3>一筛来源与一致性</h3>
                 <div class="raw-meta-grid">
                   <div><span class="meta-k">来源</span><span id="rawSourceVal">--</span></div>
                   <div><span class="meta-k">查询时间</span><span id="rawTimeVal">--</span></div>
+                  <div><span class="meta-k">自建库 vs 问财对比</span><span id="rawCompareVal">未执行对比</span></div>
                   <div><span class="meta-k">原始问句</span><span id="rawQueryVal" class="raw-query">--</span></div>
                   <div><span class="meta-k">候选记录</span><span id="rawCandVal">--</span></div>
                 </div>

@@ -22,7 +22,7 @@ from core.pnl_log import (
     update_pnl_record,
 )
 from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
-from core.run_service import get_run_readonly, list_runs_readonly
+from core.run_service import get_run_readonly, list_runs_readonly, search_run_candidates_readonly
 from core.strategy_engine import run_screening_pipeline
 from core.workspace_store import load_session, remove_from_focus, save_session, update_rehearsal_branch
 
@@ -101,7 +101,14 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 return
 
             if path.startswith("/api/runs/"):
-                run_id = urllib.parse.unquote(path[len("/api/runs/"):]).strip("/")
+                rest = urllib.parse.unquote(path[len("/api/runs/"):]).strip("/")
+                if rest.endswith("/search"):
+                    run_id = rest[:-len("/search")].strip("/")
+                    q = qs.get("q", [""])[0]
+                    limit = int(qs.get("limit", ["20"])[0])
+                    self._send_json(search_run_candidates_readonly(q, run_id=None if run_id == "latest" else run_id, limit=limit))
+                    return
+                run_id = rest
                 res = get_run_readonly(run_id)
                 since = qs.get("since_updated", [None])[0]
                 run = res.get("run")

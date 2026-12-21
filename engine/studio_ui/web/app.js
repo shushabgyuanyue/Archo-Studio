@@ -1,6 +1,5 @@
 /* Archo Studio — 纯只读单次运行策略工作台控制器
- * 保证：打开或刷新仅调用 GET /api/runs/...，不联网取行情、不跑回测、不写归档；
- * 切换标的与刷新状态保留当前滚动位置和图表缩放窗口。
+ * 支持：重点名单 + 二筛排除原因占比 + 全池任意股票搜索 + 日K(5原语)/5分钟切换 + 操作预演 + 跨刷新保留缩放与滚动
  */
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -12,11 +11,10 @@
     runs: [],
     previousSuccess: null,
     lastUpdatedAt: null,
-    decisionFilter: "入选",
-    searchQuery: "",
     selectedSymbol: null,
-    // Per-symbol chart zoom window { count } preserved across refreshes
+    chartPeriod: "daily",
     zoomBySymbol: {},
+    searchTimer: null,
   };
 
   function fmtPct(v) {
@@ -67,7 +65,9 @@
     }
 
     const sm = (run.stage1 && run.stage1.source_mode) || "";
-    srcEl.className = "source-badge " + (sm === "iwencai_live" ? "src-live" : sm === "iwencai_import" ? "src-import" : "src-demo");
+    srcEl.className =
+      "source-badge " +
+      (sm === "iwencai_live" ? "src-live" : sm === "iwencai_import" || sm === "local_db" ? "src-import" : "src-demo");
     srcEl.textContent = (run.stage1 && run.stage1.source_label) || "--";
 
     const st = run.strategy || {};
@@ -112,52 +112,62 @@
 
     if (!run) {
       $("cntFocus").textContent = "0";
-      $("cntUnverified").textContent = "0";
-      $("cntExcluded").textContent = "0";
       $("stage1CountText").textContent = "一筛候选：0 只";
+      $("breakdownBox").classList.add("hidden");
       return;
     }
 
     const counts = run.counts || {};
-    $("cntFocus").textContent = String(counts.focus || 0);
-    $("cntUnverified").textContent = String(counts.unverified || 0);
-    $("cntExcluded").textContent = String(counts.excluded || 0);
-    $("stage1CountText").textContent = `一筛候选：${counts.stage1_candidates || 0} 只`;
+    const focusItems = (run.candidates || []).filter((c) => c.decision === "入选");
+    $("cntFocus").textContent = String(focusItems.length);
+    $("stage1CountText").textContent = `一筛 ${counts.stage1_candidates || 0} 只 → 重点 ${counts.focus || 0} 只`;
 
-    const q = state.searchQuery.trim().toLowerCase();
-    const items = (run.candidates || []).filter(
-      (c) =>
-        c.decision === state.decisionFilter &&
-        (!q || c.symbol.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
-    );
-
-    if (!items.length) {
-      listEl.innerHTML = `<div class="muted-text" style="padding:10px 6px;">当前分类暂无标的</div>`;
-      return;
+    if (!focusItems.length) {
+      listEl.innerHTML = `<div class="muted-text" style="padding:8px 4px;">本次运行暂无入选重点标的</div>`;
+    } else {
+      focusItems.forEach((c) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "");
+        btn.innerHTML = `
+          <div class="stock-row-top">
+            <span class="stock-row-left">
+              <span class="stock-row-name">${c.name}</span>
+              <span class="stock-row-code">${c.symbol}</span>
+            </span>
+            <span class="stock-row-pct ${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</span>
+          </div>
+          <div class="stock-row-reason">${c.short_reason || ""}</div>
+        `;
+        btn.addEventListener("click", () => {
+          state.selectedSymbol = c.symbol;
+          renderWatchlist();
+          renderDetail();
+          closeDrawers();
+        });
+        listEl.appendChild(btn);
+      });
     }
 
-    items.forEach((c) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "");
-      btn.innerHTML = `
-        <div class="stock-row-top">
-          <span class="stock-row-left">
-            <span class="stock-row-name">${c.name}</span>
-            <span class="stock-row-code">${c.symbol}</span>
-          </span>
-          <span class="stock-row-pct ${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</span>
-        </div>
-        <div class="stock-row-reason">${c.short_reason || ""}</div>
-      `;
-      btn.addEventListener("click", () => {
-        state.selectedSymbol = c.symbol;
-        renderWatchlist();
-        renderDetail();
-        closeDrawers();
-      });
-      listEl.appendChild(btn);
-    });
+    // 二筛排除原因占比（不堆千只全量列表）
+    const summary = run.stage2_summary || {};
+    const bd = summary.breakdown || [];
+    const bdBox = $("breakdownBox");
+    if (bd.length) {
+      bdBox.classList.remove("hidden");
+      $("cntNonFocus").textContent = `${summary.excluded_or_unverified_count || 0} 只`;
+      $("breakdownList").innerHTML = bd
+        .map(
+          (it) => `
+        <div class="bd-row">
+          <div class="bd-top"><span>${it.reason}</span><span>${it.pct_of_pool}% (${it.count})</span></div>
+          <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, it.pct_of_pool)}%"></div></div>
+        </div>`
+        )
+        .join("");
+    } else {
+      bdBox.classList.add("hidden");
+    }
 
     scrollEl.scrollTop = prevScroll;
   }
@@ -167,7 +177,7 @@
     if (!run || !(run.candidates || []).length) return null;
     let found = (run.candidates || []).find((c) => c.symbol === state.selectedSymbol);
     if (!found) {
-      found = (run.candidates || []).find((c) => c.decision === state.decisionFilter) || run.candidates[0];
+      found = (run.candidates || []).find((c) => c.decision === "入选") || run.candidates[0];
       state.selectedSymbol = found.symbol;
     }
     return found;
@@ -176,15 +186,31 @@
   function drawChartForCandidate(cand) {
     const canvas = $("mainChartCanvas");
     const emptyEl = $("chartEmptyState");
-    const allBars = (cand && cand.bars) || [];
 
+    if (state.chartPeriod === "5m") {
+      const bars5m = (cand && cand.bars_5m) || [];
+      if (!bars5m.length) {
+        emptyEl.classList.remove("hidden");
+        $("chartEmptyTitle").textContent = `${cand.name}（${cand.symbol}）5分钟K线未获取`;
+        $("chartEmptySub").textContent = (cand.m5_analysis && cand.m5_analysis.summary) || "可在运行筛选时开启 5 分钟维度补充，或切换回日K。";
+        canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      emptyEl.classList.add("hidden");
+      ArchoChart.draw(canvas, {
+        period: "5m",
+        bars5m,
+        vwapProxy: cand.m5_analysis ? cand.m5_analysis.vwap_proxy : null,
+      });
+      return;
+    }
+
+    const allBars = (cand && cand.bars) || [];
     if (!allBars.length) {
       emptyEl.classList.remove("hidden");
-      $("chartEmptyTitle").textContent = `${cand.name}（${cand.symbol}）未获取完整 K 线`;
+      $("chartEmptyTitle").textContent = `${cand.name}（${cand.symbol}）${cand.decision === "排除" ? "非重点已跳过画线" : "未获取完整日K"}`;
       $("chartEmptySub").textContent = cand.exclude_reason || "缺数据按规则标为待核实，不猜测、不用 0 替代。";
-      const ctx = canvas.getContext("2d");
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      $("zoomHint").textContent = "无 K 线";
+      canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
 
@@ -192,7 +218,6 @@
     const z = state.zoomBySymbol[cand.symbol];
     const visCount = z ? Math.max(10, Math.min(allBars.length, z.count)) : allBars.length;
     const sliced = allBars.slice(allBars.length - visCount);
-    $("zoomHint").textContent = visCount < allBars.length ? `近 ${visCount} 日（滚轮缩放）` : `全部 ${allBars.length} 日（滚轮缩放）`;
 
     ArchoChart.draw(canvas, {
       bars: sliced,
@@ -219,18 +244,8 @@
     if (!cand) {
       $("activeStockName").textContent = "无候选标的";
       $("activeStockCode").textContent = "------";
-      $("activeDecisionBadge").textContent = run.status_label || "--";
-      $("activeDecisionBadge").className = "decision-badge";
-      $("activeStockPrice").textContent = "--";
-      $("activeStockPct").textContent = "--";
-      $("activeStockTime").textContent = `数据截至：${run.data_as_of || "--"}`;
       $("chartEmptyState").classList.remove("hidden");
       $("chartEmptyTitle").textContent = run.error || "本次运行无候选标的";
-      $("chartEmptySub").textContent = "请查看顶栏运行状态或切换其他已保存的 run_id。";
-      $("whyBodyText").textContent = run.error || "--";
-      $("evidenceRefsList").innerHTML = "";
-      $("stillConfirmList").innerHTML = "";
-      renderRawEvidence(run, null);
       return;
     }
 
@@ -249,37 +264,91 @@
     pctEl.className = "stock-pct " + pctClass(cand.change_pct);
     $("activeStockTime").textContent = `K线截至：${cand.data_time || "未获取"}`;
 
+    const driftEl = $("driftStatusBadge");
+    if (cand.drift && cand.drift.status) {
+      driftEl.classList.remove("hidden");
+      driftEl.textContent = cand.drift.status;
+      driftEl.classList.toggle("needs-redraw", Boolean(cand.drift.needs_redraw));
+    } else {
+      driftEl.classList.add("hidden");
+    }
+
     drawChartForCandidate(cand);
 
-    // 右侧证据栏（保留滚动位置）
     const evScroll = $("evidenceScroll");
     const prevEvTop = evScroll.scrollTop;
+
+    // 操作预演（仅重点标的展示）
+    const rh = cand.operation_rehearsal;
+    $("rehearsalSection").classList.toggle("hidden", !rh);
+    $("rehearsalDivider").classList.toggle("hidden", !rh);
+    if (rh) {
+      $("rhTrigger").textContent = rh.trigger_cond || "--";
+      $("rhEntry").textContent = rh.entry_zone || "--";
+      $("rhConfirm5m").textContent = rh.confirm_5m || "--";
+      $("rhNoAct").textContent = rh.no_action_or_stop || "--";
+    }
 
     $("whyHeading").textContent = cand.decision === "入选" ? "为什么入选" : cand.decision === "排除" ? "为什么排除" : "为何待核实";
     $("whyBodyText").textContent = cand.why_included || cand.exclude_reason || cand.short_reason || "--";
 
-    const refsEl = $("evidenceRefsList");
-    refsEl.innerHTML = (cand.evidence_refs || []).map((r) => `<li>${r}</li>`).join("");
+    const m5El = $("m5SummaryText");
+    if (cand.m5_analysis && cand.m5_analysis.summary) {
+      m5El.classList.remove("hidden");
+      m5El.textContent = `5分钟维度：${cand.m5_analysis.summary}`;
+    } else {
+      m5El.classList.add("hidden");
+    }
 
-    const cfEl = $("stillConfirmList");
+    $("evidenceRefsList").innerHTML = (cand.evidence_refs || []).map((r) => `<li>${r}</li>`).join("");
     const confirms = cand.still_to_confirm || [];
-    cfEl.innerHTML = confirms.length
+    $("stillConfirmList").innerHTML = confirms.length
       ? confirms.map((x) => `<li>${x}</li>`).join("")
       : '<li class="muted-text">暂无额外待核实项</li>';
 
-    renderRawEvidence(run, cand);
-    evScroll.scrollTop = prevEvTop;
-  }
-
-  function renderRawEvidence(run, cand) {
     const s1 = run.stage1 || {};
     $("rawSourceVal").textContent = `${s1.source_label || "--"}（${s1.source_mode || "--"}）`;
     $("rawTimeVal").textContent = s1.queried_at || "--";
+    const cmp = s1.local_vs_iwencai;
+    $("rawCompareVal").textContent = cmp
+      ? `一致 ${cmp.overlap_count} 只（问财召回 ${cmp.iwencai_recall_pct}% · ${cmp.verdict}）`
+      : "本次未开启自建库对照";
     $("rawQueryVal").textContent = s1.query || "--";
-    const raw = (cand && cand.stage1_raw) || {};
-    $("rawCandVal").textContent = cand
-      ? raw.ths_stage1_reason || `${cand.name} (${cand.symbol})`
-      : "无";
+    const raw = cand.stage1_raw || {};
+    $("rawCandVal").textContent = raw.ths_stage1_reason || `${cand.name} (${cand.symbol})`;
+
+    evScroll.scrollTop = prevEvTop;
+  }
+
+  async function runPoolSearch(q) {
+    const box = $("poolSearchBox");
+    if (!q.trim() || !state.run) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    const res = await apiGet(`/api/runs/${encodeURIComponent(state.run.run_id)}/search?q=${encodeURIComponent(q.trim())}&limit=12`);
+    if (!res.ok) return;
+    box.classList.remove("hidden");
+    if (!res.matches.length) {
+      box.innerHTML = `<div class="muted-text" style="padding:4px;">全池（${res.total_pool}只）中未找到「${q}」</div>`;
+      return;
+    }
+    box.innerHTML = "";
+    res.matches.forEach((m) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pool-hit";
+      b.innerHTML = `<strong>${m.name} ${m.symbol}</strong> <span class="muted-text">[${m.decision}]</span><div class="muted-text">${m.short_reason || ""}</div>`;
+      b.addEventListener("click", () => {
+        state.selectedSymbol = m.symbol;
+        box.classList.add("hidden");
+        renderWatchlist();
+        renderDetail();
+        closeDrawers();
+      });
+      box.appendChild(b);
+    });
   }
 
   async function loadRun(runId = null, force = false) {
@@ -289,9 +358,7 @@
       : "";
     try {
       const res = await apiGet(target + qs);
-      if (!res.ok) return;
-      if (res.unchanged) return;
-
+      if (!res.ok || res.unchanged) return;
       const prevRunId = state.run && state.run.run_id;
       state.run = res.run || null;
       state.runs = res.runs || [];
@@ -299,15 +366,12 @@
       state.lastUpdatedAt = state.run ? state.run.updated_at : null;
       if (state.run) {
         state.runId = state.run.run_id;
-        // Sync URL query param without reloading page so refresh keeps exact run_id
         const u = new URL(window.location.href);
         if (u.searchParams.get("run_id") !== state.run.run_id) {
           u.searchParams.set("run_id", state.run.run_id);
           window.history.replaceState({}, "", u.toString());
         }
-        if (prevRunId !== state.run.run_id) {
-          state.selectedSymbol = null;
-        }
+        if (prevRunId !== state.run.run_id) state.selectedSymbol = null;
       }
       renderTopBar();
       renderFailedBanner();
@@ -319,29 +383,16 @@
   }
 
   async function loadPnlReadonly() {
-    try {
-      const d = await apiGet("/api/pnl");
-      if (!d.ok) return;
-      const latest = (d.records || [])[0];
-      $("pnlReturnVal").textContent = (latest && latest.return_pct) || "未填写";
-      $("pnlRatioVal").textContent = (latest && latest.win_loss_ratio) || "未填写";
-      $("pnlPeriodVal").textContent = (latest && latest.period) || "未填写";
-      const wrap = $("operationLogList");
-      const logs = d.logs || [];
-      wrap.innerHTML = logs.length
-        ? logs
-            .map(
-              (lg) => `<article class="log-entry">
-                <div class="log-entry-head">${lg.timestamp || ""}${lg.symbol ? " · " + lg.symbol : ""}</div>
-                <div class="log-entry-title">${lg.title || "操作日志"}</div>
-                <p class="log-entry-text">${lg.text || ""}</p>
-              </article>`
-            )
-            .join("")
-        : '<div class="muted-text">暂无操作日志</div>';
-    } catch (e) {
-      console.error(e);
-    }
+    const d = await apiGet("/api/pnl");
+    if (!d.ok) return;
+    const latest = (d.records || [])[0];
+    $("pnlReturnVal").textContent = (latest && latest.return_pct) || "未填写";
+    $("pnlRatioVal").textContent = (latest && latest.win_loss_ratio) || "未填写";
+    $("pnlPeriodVal").textContent = (latest && latest.period) || "未填写";
+    const logs = d.logs || [];
+    $("operationLogList").innerHTML = logs.length
+      ? logs.map((lg) => `<article class="log-entry"><div class="log-entry-head">${lg.timestamp || ""}${lg.symbol ? " · " + lg.symbol : ""}</div><div class="log-entry-title">${lg.title || "操作日志"}</div><p class="log-entry-text">${lg.text || ""}</p></article>`).join("")
+      : '<div class="muted-text">暂无操作日志</div>';
   }
 
   function closeDrawers() {
@@ -381,36 +432,33 @@
     $("btnCloseEvidence").addEventListener("click", closeDrawers);
     $("sidebarBackdrop").addEventListener("click", closeDrawers);
 
-    $("runSelect").addEventListener("change", (e) => {
-      if (e.target.value) loadRun(e.target.value, true);
-    });
-
+    $("runSelect").addEventListener("change", (e) => { if (e.target.value) loadRun(e.target.value, true); });
     $("btnRefreshRun").addEventListener("click", () => loadRun(state.runId, false));
 
     $("watchlistSearch").addEventListener("input", (e) => {
-      state.searchQuery = e.target.value;
-      renderWatchlist();
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(() => runPoolSearch(e.target.value), 180);
     });
 
-    document.querySelectorAll(".d-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        state.decisionFilter = tab.dataset.decision;
-        document.querySelectorAll(".d-tab").forEach((t) => t.classList.toggle("active", t === tab));
-        renderWatchlist();
+    document.querySelectorAll(".seg-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.chartPeriod = btn.dataset.period;
+        document.querySelectorAll(".seg-item").forEach((b) => b.classList.toggle("active", b === btn));
+        const c = findActiveCandidate();
+        if (c) drawChartForCandidate(c);
       });
     });
 
-    // 图表滚轮缩放（跨刷新保留）
     $("chartStage").addEventListener(
       "wheel",
       (e) => {
+        if (state.chartPeriod !== "daily") return;
         const cand = findActiveCandidate();
         if (!cand || !(cand.bars || []).length) return;
         e.preventDefault();
         const total = cand.bars.length;
         const cur = (state.zoomBySymbol[cand.symbol] && state.zoomBySymbol[cand.symbol].count) || total;
-        const delta = e.deltaY > 0 ? 4 : -4;
-        state.zoomBySymbol[cand.symbol] = { count: Math.max(10, Math.min(total, cur + delta)) };
+        state.zoomBySymbol[cand.symbol] = { count: Math.max(10, Math.min(total, cur + (e.deltaY > 0 ? 4 : -4))) };
         drawChartForCandidate(cand);
       },
       { passive: false }
@@ -425,8 +473,8 @@
 
     window.addEventListener("resize", () => {
       if (state.view === "view-workbench") {
-        const cand = findActiveCandidate();
-        if (cand) drawChartForCandidate(cand);
+        const c = findActiveCandidate();
+        if (c) drawChartForCandidate(c);
       }
     });
   }

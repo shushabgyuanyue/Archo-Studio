@@ -20,6 +20,7 @@ from core.run_service import (
     get_run_candidate_evidence,
     get_run_readonly,
     list_runs_readonly,
+    search_run_candidates_readonly,
     start_screening_run,
     submit_stage2_judgments,
 )
@@ -78,6 +79,8 @@ def _tool_run_screen(
     import_text: Optional[str] = None,
     idempotency_key: Optional[str] = None,
     auto_finalize: bool = True,
+    enrich_focus_5m: bool = False,
+    compare_with_local_db: bool = False,
 ) -> Dict[str, Any]:
     res = start_screening_run(
         strategy_id=strategy_id,
@@ -88,6 +91,8 @@ def _tool_run_screen(
         import_text=import_text,
         idempotency_key=idempotency_key,
         auto_finalize=auto_finalize,
+        enrich_focus_5m=enrich_focus_5m,
+        compare_with_local_db=compare_with_local_db,
     )
     run = res["run"]
     focus = [
@@ -97,6 +102,9 @@ def _tool_run_screen(
             "decision": c["decision"],
             "short_reason": c["short_reason"],
             "evidence_refs": c.get("evidence_refs") or [],
+            "drift": c.get("drift"),
+            "m5_summary": (c.get("m5_analysis") or {}).get("summary"),
+            "operation_rehearsal": c.get("operation_rehearsal"),
         }
         for c in run.get("candidates", [])
         if c["decision"] == "入选"
@@ -115,6 +123,8 @@ def _tool_run_screen(
         "is_demo": bool(run.get("is_demo")),
         "data_as_of": run.get("data_as_of"),
         "counts": run.get("counts"),
+        "stage2_summary": run.get("stage2_summary"),
+        "local_vs_iwencai": run["stage1"].get("local_vs_iwencai"),
         "focus": focus,
     }
 
@@ -124,11 +134,17 @@ def _tool_get_run_result(run_id: Optional[str] = None) -> Dict[str, Any]:
     if not res.get("ok") or res.get("empty"):
         return res
     run = res["run"]
-    # Strip raw OHLCV bars array from compact MCP summary to keep token usage lean
-    compact_candidates = [
-        {k: v for k, v in c.items() if k != "bars"}
+    # Keep MCP output lean for 1000-stock runs: return full focus + up to 20 unverified,
+    # while excluded stocks are summarized by reason breakdown & searchable via search_run_candidate.
+    focus_and_unverified = [
+        {k: v for k, v in c.items() if k not in ("bars", "bars_5m")}
         for c in run.get("candidates", [])
-    ]
+        if c["decision"] == "入选"
+    ] + [
+        {k: v for k, v in c.items() if k not in ("bars", "bars_5m")}
+        for c in run.get("candidates", [])
+        if c["decision"] == "待核实"
+    ][:20]
     return {
         "ok": True,
         "run_id": run["run_id"],
@@ -145,7 +161,9 @@ def _tool_get_run_result(run_id: Optional[str] = None) -> Dict[str, Any]:
         "is_demo": bool(run.get("is_demo")),
         "data_as_of": run.get("data_as_of"),
         "counts": run.get("counts"),
-        "candidates": compact_candidates,
+        "stage2_summary": run.get("stage2_summary"),
+        "local_vs_iwencai": run["stage1"].get("local_vs_iwencai"),
+        "candidates": focus_and_unverified,
         "previous_success": res.get("previous_success"),
     }
 
@@ -173,7 +191,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 "version": {"type": "string", "description": "锁定策略版本号（从策略目录读取）"},
                 "source_mode": {
                     "type": "string",
-                    "enum": ["iwencai_live", "iwencai_import", "demo"],
+                    "enum": ["iwencai_live", "iwencai_import", "local_db", "demo"],
                     "default": "iwencai_live",
                 },
                 "trade_date": {"type": "string", "description": "可选交易日期 YYYY-MM-DD"},
@@ -181,6 +199,8 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 "import_text": {"type": "string", "description": "source_mode=iwencai_import 时的问财导出文本"},
                 "idempotency_key": {"type": "string", "description": "幂等键，重复提交返回同一 run_id"},
                 "auto_finalize": {"type": "boolean", "default": True},
+                "enrich_focus_5m": {"type": "boolean", "default": False, "description": "是否为重点标的补拉5分钟K线并生成操作预演"},
+                "compare_with_local_db": {"type": "boolean", "default": False, "description": "是否与自建本地日线库做一筛一致性对比"},
             },
         },
     },
@@ -244,6 +264,19 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "search_run_candidate",
+        "description": "按代码或简称在某次运行的全量候选池（含被排除的千只级股票）中精准搜索入选/排除/待核实原因（纯只读）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "股票代码或简称关键字"},
+                "run_id": {"type": "string", "description": "可选，留空搜最新运行"},
+                "limit": {"type": "integer", "default": 20},
+            },
+            "required": ["query"],
+        },
+    },
 ]
 
 TOOL_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
@@ -253,6 +286,7 @@ TOOL_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
     "submit_stage2_judgments": submit_stage2_judgments,
     "get_run_result": _tool_get_run_result,
     "list_runs": list_runs_readonly,
+    "search_run_candidate": search_run_candidates_readonly,
 }
 
 RESOURCES_SPEC = [
