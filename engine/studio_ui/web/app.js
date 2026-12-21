@@ -6,7 +6,7 @@
 
   const _initParams = new URLSearchParams(window.location.search);
   const state = {
-    view: _initParams.get("tab") || "view-workbench",
+    view: _initParams.get("tab") || "view-triage",
     runId: _initParams.get("run_id") || null,
     selectedDate: _initParams.get("date") || null,
     calYear: null,
@@ -334,10 +334,11 @@
         const tiles = rowItems
           .map((s, idx) => {
             const pal = brokerRedTreemapPalette[(offsetIdx + idx) % brokerRedTreemapPalette.length];
+            const d = s.delta != null && Number(s.delta) !== 0 ? (Number(s.delta) > 0 ? ` ↑+${s.delta}` : ` ↓${s.delta}`) : "";
             return `
-              <button type="button" class="treemap-tile" data-sector="${s.sector}" style="flex:${Math.max(1, s.count)} 1 0;background:${pal.bg};color:${pal.ink};" title="${s.sector}：${s.count} 只（占初筛 ${s.pct}%）">
+              <button type="button" class="treemap-tile" data-sector="${s.sector}" style="flex:${Math.max(1, s.count)} 1 0;background:${pal.bg};color:${pal.ink};" title="${s.sector}：${s.count} 只（占初筛 ${s.pct}%${d ? "，较昨日" + d : ""}）">
                 <span class="tm-name">${s.sector}</span>
-                <span class="tm-meta">${s.count}只 · ${s.pct}%</span>
+                <span class="tm-meta">${s.count}只${d || " · " + s.pct + "%"}</span>
               </button>
             `;
           })
@@ -411,6 +412,28 @@
         verdict = `异动整体承接偏强（破位/放量仅占 ${weakSum}%）${topSectors ? `，主线围绕${topSectors}扩散` : ""}，可积极跟进突破信号。`;
       }
       $("macroSummaryText").textContent = verdict;
+      const mp = run.market_pulse;
+      const chipsEl = $("macroPulseChips");
+      if (chipsEl && mp && mp.ok) {
+        const chips = [];
+        if (mp.next_day_avg_pct != null) {
+          const cls = mp.next_day_avg_pct >= 0 ? "ok" : "warn";
+          chips.push(`<span class="macro-chip ${cls}">昨涨停溢价 <b>${mp.next_day_avg_pct >= 0 ? "+" : ""}${mp.next_day_avg_pct}%</b></span>`);
+        }
+        if (mp.max_streak) {
+          chips.push(`<span class="macro-chip">连板 <b>${mp.max_streak}板</b></span>`);
+        }
+        if (mp.blown_rate_pct != null) {
+          const cls = mp.blown_rate_pct >= 40 ? "warn" : "";
+          chips.push(`<span class="macro-chip ${cls}">炸板 <b>${mp.blown_rate_pct}%</b></span>`);
+        }
+        if (mp.stage1_pool_delta != null && mp.stage1_pool_delta !== 0) {
+          chips.push(`<span class="macro-chip">池变动 <b>${mp.stage1_pool_delta > 0 ? "+" : ""}${mp.stage1_pool_delta}</b></span>`);
+        }
+        chipsEl.innerHTML = chips.join("");
+      } else if (chipsEl) {
+        chipsEl.innerHTML = "";
+      }
       macroBar.classList.remove("hidden");
     } else if (macroBar) {
       macroBar.classList.add("hidden");
@@ -874,6 +897,7 @@
     state.view = "view-drilldown";
     document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === "view-drilldown"));
     $("sidebarWatchlist").classList.add("hidden");
+    $("sidebarTriageQueue").classList.add("hidden");
     $("pageTitle").textContent = mode === "reason" ? "排除原因明细" : "热点板块明细";
     renderDrilldownRows();
   }
@@ -929,6 +953,8 @@
       mdEl.classList.add("hidden");
       phaseEl.classList.add("hidden");
       pillsEl.innerHTML = "";
+      queueListEl.innerHTML = '<div class="muted-text" style="padding:10px 6px;">暂无队列</div>';
+      $("triageQueueMeta").textContent = "0 只";
       return;
     }
     emptyEl.classList.add("hidden");
@@ -1016,6 +1042,9 @@
             open_pct: a.open_pct ?? null,
             change_pct: a.change_pct ?? null,
             amount_yi: a.amount_yi ?? null,
+            auction_vol_ratio_pct: a.auction_vol_ratio_pct ?? null,
+            is_sector_resonance: Boolean(a.is_sector_resonance),
+            sector_resonance_count: a.sector_resonance_count || 0,
             turnover_pct: a.turnover_pct ?? null,
             quote_time: a.quote_time || anomMeta.quote_time || "--",
           },
@@ -1039,6 +1068,10 @@
       if (item.inAnomaly) {
         tags.push({ text: "今日异动≥7%", cls: "tag-anom" });
         score += 60;
+      }
+      if (!isDropped && item.quote.is_sector_resonance) {
+        tags.push({ text: `板块共振(${item.quote.sector_resonance_count})`, cls: "tag-res" });
+        score += 22;
       }
       if (!isDropped && (item.quote.amount_yi || 0) >= 10) {
         tags.push({ text: "大额≥10亿", cls: "tag-cap" });
@@ -1138,7 +1171,7 @@
           <div class="td-live-strip">
             <div class="td-stat"><span class="meta-k">开盘价 / 涨幅</span><strong>${q.open_price != null ? Number(q.open_price).toFixed(2) : "--"} <em class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</em></strong></div>
             <div class="td-stat"><span class="meta-k">盘中拉升力度</span><strong class="${intradayPull !== null && Number(intradayPull) >= 0 ? "pct-up" : "pct-down"}">${intradayPull !== null ? (Number(intradayPull) >= 0 ? "+" : "") + intradayPull + "%" : "--"}</strong></div>
-            <div class="td-stat"><span class="meta-k">实时成交额</span><strong>${q.amount_yi != null ? Number(q.amount_yi).toFixed(2) + " 亿" : "--"}</strong></div>
+            <div class="td-stat"><span class="meta-k">成交额${q.auction_vol_ratio_pct != null ? " / 量比" : ""}</span><strong>${q.amount_yi != null ? Number(q.amount_yi).toFixed(2) + " 亿" : "--"}${q.auction_vol_ratio_pct != null ? ` <em>${q.auction_vol_ratio_pct}%</em>` : ""}</strong></div>
             <div class="td-stat"><span class="meta-k">实时换手率</span><strong>${q.turnover_pct != null ? Number(q.turnover_pct).toFixed(2) + "%" : "--"}</strong></div>
           </div>
 
@@ -1188,6 +1221,41 @@
           }
         });
       }
+
+      // 渲染右侧个股新闻与 7×24 实时电报
+      const newsData = triage.news || {};
+      const stockNews = (newsData.by_symbol && newsData.by_symbol[cur.symbol]) || [];
+      const snEl = $("stockNewsList");
+      $("stockNewsMeta").textContent = `${cur.name} · ${stockNews.length} 条`;
+      if (snEl) {
+        snEl.innerHTML = stockNews.length
+          ? stockNews
+              .map(
+                (n) => `
+                <a class="news-item" href="${n.url || "#"}" target="_blank" rel="noopener">
+                  <div class="news-item-title">${n.title}</div>
+                  <div class="news-item-meta">${n.time || ""} · ${n.source || ""}</div>
+                </a>`
+              )
+              .join("")
+          : '<div class="muted-text" style="padding:14px 12px;">暂无最新个股公告或资讯</div>';
+      }
+
+      const tele = newsData.telegraph || [];
+      const teleEl = $("marketTelegraphList");
+      $("telegraphMeta").textContent = tele.length ? `${tele.length} 条` : "未获取";
+      if (teleEl) {
+        teleEl.innerHTML = tele.length
+          ? tele
+              .map(
+                (t) => `
+                <div class="news-item${t.level === "red" ? " is-red" : ""}">
+                  <div class="news-item-title"><span class="news-time">${t.time || ""}</span>${t.title || t.summary}</div>
+                </div>`
+              )
+              .join("")
+          : '<div class="muted-text" style="padding:14px 12px;">暂无实时电报</div>';
+      }
     }
 
     queueListEl.innerHTML = "";
@@ -1195,27 +1263,23 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className =
-        "tq-row" +
+        "stock-row tq-side-row" +
         (item.symbol === state.selectedTriageSymbol ? " active" : "") +
         (item.isDropped ? " is-dropped" : "");
-      const tagsHtml = item.tags.map((t) => `<span class="tq-tag ${t.cls}">${t.text}</span>`).join("");
+      const tagsHtml = item.tags.slice(0, 3).map((t) => `<span class="tq-tag ${t.cls}">${t.text}</span>`).join("");
       btn.innerHTML = `
-        <div class="tq-row-top">
-          <div class="tq-id">
-            <span class="tq-rank">${idx + 1}</span>
-            <strong>${item.name}</strong>
-            <span class="muted-text">${item.symbol}</span>
-          </div>
-          <div class="tq-price-box">
-            <span>${item.quote.latest_price != null ? Number(item.quote.latest_price).toFixed(2) : "--"}</span>
-            <strong class="${pctClass(item.quote.change_pct)}">${fmtPct(item.quote.change_pct)}</strong>
-          </div>
+        <div class="stock-row-top">
+          <span class="stock-row-left">
+            <span class="tq-rank-sm">${idx + 1}</span>
+            <span class="stock-row-name">${item.name}</span>
+          </span>
+          <span class="stock-row-pct ${pctClass(item.quote.change_pct)}">${fmtPct(item.quote.change_pct)}</span>
         </div>
-        <div class="tq-tags-row">${tagsHtml}</div>
+        <div class="tq-tags-row" style="margin-top:4px;">${tagsHtml}</div>
       `;
       btn.addEventListener("click", () => {
         state.selectedTriageSymbol = item.symbol;
-        queueListEl.querySelectorAll(".tq-row").forEach((el, i) => el.classList.toggle("active", i === idx));
+        queueListEl.querySelectorAll(".tq-side-row").forEach((el, i) => el.classList.toggle("active", i === idx));
         renderSelectedTriageDetail();
       });
       queueListEl.appendChild(btn);
@@ -1231,13 +1295,15 @@
         document.querySelectorAll(".side-nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
         document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === state.view));
         const isWb = state.view === "view-workbench";
+        const isTr = state.view === "view-triage";
         const isPnl = state.view === "view-pnl";
         $("sidebarWatchlist").classList.toggle("hidden", !isWb);
+        $("sidebarTriageQueue").classList.toggle("hidden", !isTr);
         $("dateBarWrap").classList.toggle("hidden", isPnl);
         $("sourceBadge").classList.toggle("hidden", isPnl || !state.run || !state.run.is_demo);
         $("strategyBadge").classList.toggle("hidden", isPnl);
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
-        $("pageTitle").textContent = isWb ? "标的观察" : state.view === "view-triage" ? "集合竞价观测" : "盈亏复盘";
+        $("pageTitle").textContent = isTr ? "实操工作台" : isWb ? "标的观察" : "盈亏复盘";
         syncUrlState();
         closeDrawers();
         if (isPnl) loadPnlReadonly();
@@ -1516,6 +1582,7 @@
       document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === "view-backtests"));
       document.querySelectorAll(".side-nav-btn").forEach((b) => b.classList.remove("active"));
       $("sidebarWatchlist").classList.add("hidden");
+      $("sidebarTriageQueue").classList.add("hidden");
       $("pageTitle").textContent = "回测记录";
       const listEl = $("btReportList");
       const bodyEl = $("btReaderBody");
@@ -1575,7 +1642,7 @@
   }
 
   bindEvents();
-  if (state.view && state.view !== "view-workbench") {
+  if (state.view && state.view !== "view-triage") {
     const navBtn = document.querySelector(`.side-nav-btn[data-view="${state.view}"]`);
     if (navBtn) navBtn.click();
   }

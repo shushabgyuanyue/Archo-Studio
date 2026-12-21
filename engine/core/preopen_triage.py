@@ -6,11 +6,17 @@ Strictly read-only; missing quotes are marked `未获取` and never fabricated o
 from __future__ import annotations
 
 import re
+import sqlite3
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
 
 from .config import now_iso
+from .local_kline_store import get_kline_db_path
 
 
 def _normalize_symbol(raw: str) -> str:
@@ -162,8 +168,157 @@ def _detect_session_phase(quote_time: Optional[str]) -> Dict[str, Any]:
     return {"code": "closed_snapshot", "label": "收盘后快照（非09:15实时竞价，仅供复盘演练）", "is_live_window": False}
 
 
-def fetch_quotes_tencent_chunked(symbols: List[str], chunk_size: int = 80, timeout: int = 6) -> Dict[str, Dict[str, Any]]:
-    """Batch-fetch Tencent quotes in safe chunks using a pooled keep-alive session (free, read-only)."""
+def load_universe_meta_readonly(data_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+    """Load non-ST Main+ChiNext symbols, sectors, and latest daily amount (亿元) from local SQLite."""
+    db_path = get_kline_db_path(data_dir)
+    if not db_path.exists():
+        return {}
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT s.symbol, s.name, s.market, s.sector,
+                   (SELECT b.amount FROM daily_bars b WHERE b.symbol = s.symbol ORDER BY b.trade_date DESC LIMIT 1) AS prev_amount
+            FROM stocks s
+            WHERE s.is_st = 0 AND s.market IN ('main', 'chinext')
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        amt = r["prev_amount"]
+        out[r["symbol"]] = {
+            "name": r["name"],
+            "market": r["market"],
+            "sector": r["sector"] or "未分类",
+            "prev_amount_yi": round(float(amt) / 1e8, 3) if amt and float(amt) > 0 else None,
+        }
+    return out
+
+
+def fetch_cls_telegraph(limit: int = 12, timeout: int = 5) -> List[Dict[str, Any]]:
+    """Fetch free read-only 7x24 A-share market telegraph headlines (CLS primary, Sina fallback)."""
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    # 1. Cailian Press (财联社电报)
+    try:
+        r = requests.get(
+            "https://www.cls.cn/nodeapi/telegraphList",
+            params={"app": "CailianpressWeb", "os": "web", "rn": limit, "sv": "7.7.5"},
+            headers={**headers, "Referer": "https://www.cls.cn/telegraph"},
+            proxies={"http": None, "https": None},
+            timeout=timeout,
+        )
+        r.raise_for_status()
+        rolls = ((r.json() or {}).get("data") or {}).get("roll_data") or []
+        items = []
+        for it in rolls[:limit]:
+            title = (it.get("title") or "").strip()
+            brief = (it.get("brief") or it.get("content") or "").strip()
+            if not title and brief:
+                m = re.search(r"【([^】]+)】", brief)
+                title = m.group(1) if m else brief[:42]
+            ctime = it.get("ctime")
+            tstr = datetime.fromtimestamp(int(ctime)).strftime("%H:%M") if ctime else "--"
+            items.append({
+                "time": tstr,
+                "title": title[:60],
+                "summary": brief[:120],
+                "source": "财联社电报",
+                "level": "red" if str(it.get("level") or "").upper() in ("A", "B") else "normal",
+            })
+        if items:
+            return items
+    except Exception:
+        pass
+
+    # 2. Sina 7x24 fallback
+    try:
+        r = requests.get(
+            "https://zhibo.sina.com.cn/api/zhibo/feed",
+            params={"page": 1, "page_size": limit, "zhibo_id": 152},
+            headers=headers,
+            proxies={"http": None, "https": None},
+            timeout=timeout,
+        )
+        r.raise_for_status()
+        feed = (((r.json() or {}).get("result") or {}).get("data") or {}).get("feed") or {}
+        items = []
+        for it in (feed.get("list") or [])[:limit]:
+            txt = re.sub(r"<[^>]+>", "", str(it.get("rich_text") or "")).strip()
+            if not txt:
+                continue
+            m = re.search(r"【([^】]+)】", txt)
+            title = m.group(1) if m else txt[:42]
+            ctime = str(it.get("create_time") or "")
+            items.append({
+                "time": ctime[11:16] if len(ctime) >= 16 else "--",
+                "title": title[:60],
+                "summary": txt[:120],
+                "source": "新浪7×24",
+                "level": "normal",
+            })
+        return items
+    except Exception:
+        return []
+
+
+def fetch_stock_news_batch(symbols: List[str], limit_per_stock: int = 4, timeout: int = 5) -> Dict[str, List[Dict[str, Any]]]:
+    """Fetch latest read-only stock news headlines via Sina Finance stock news page (concurrent, best-effort)."""
+    clean = [_normalize_symbol(s) for s in symbols if len(_normalize_symbol(s)) == 6][:12]
+    if not clean:
+        return {}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+
+    def _one(sym: str) -> tuple[str, List[Dict[str, Any]]]:
+        code = _tx_code(sym)
+        url = f"https://vip.stock.finance.sina.com.cn/corp/go.php/vCB_AllNewsStock/symbol/{code}.phtml"
+        try:
+            r = requests.get(url, headers=headers, proxies={"http": None, "https": None}, timeout=timeout)
+            r.raise_for_status()
+            r.encoding = "gbk"
+            # Extract news list items inside datelist div
+            m_div = re.search(r'<div class="datelist">(.*?)</div>', r.text, re.S)
+            if not m_div:
+                return sym, []
+            block = m_div.group(1)
+            matches = re.findall(
+                r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})[^<]*<a[^>]+href=['\"]([^'\"]+)['\"][^>]*>([^<]+)</a>",
+                block,
+            )
+            news_list = []
+            for dt_str, href, title in matches[:limit_per_stock]:
+                t_clean = title.strip()
+                if not t_clean:
+                    continue
+                news_list.append({
+                    "time": dt_str[5:],
+                    "title": t_clean[:68],
+                    "url": href,
+                    "source": "新浪个股资讯",
+                })
+            return sym, news_list
+        except Exception:
+            return sym, []
+
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futs = [ex.submit(_one, s) for s in clean]
+        for fut in as_completed(futs):
+            sym, items = fut.result()
+            if items:
+                out[sym] = items
+    return out
+
+
+def fetch_quotes_tencent_chunked(
+    symbols: List[str],
+    chunk_size: int = 100,
+    timeout: int = 6,
+    workers: int = 6,
+) -> Dict[str, Dict[str, Any]]:
+    """Batch-fetch Tencent quotes concurrently across full market (~4,424 stocks in ~2.5-3.5s)."""
     clean = []
     seen = set()
     for s in symbols:
@@ -174,63 +329,67 @@ def fetch_quotes_tencent_chunked(symbols: List[str], chunk_size: int = 80, timeo
     if not clean:
         return {}
 
-    out: Dict[str, Dict[str, Any]] = {}
-    sess = requests.Session()
+    batches = [clean[i : i + chunk_size] for i in range(0, len(clean), chunk_size)]
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-    try:
-        for i in range(0, len(clean), chunk_size):
-            batch = clean[i : i + chunk_size]
-            codes = ",".join(_tx_code(s) for s in batch)
-            url = f"https://qt.gtimg.cn/q={codes}"
-            try:
-                resp = sess.get(url, headers=headers, proxies={"http": None, "https": None}, timeout=timeout)
-                resp.raise_for_status()
-                resp.encoding = "gbk"
-                for line in resp.text.splitlines():
-                    m = re.search(r'v_(?:sh|sz)(\d{6})="([^"]+)"', line)
-                    if not m:
-                        continue
-                    sym = m.group(1)
-                    parts = m.group(2).split("~")
-                    if len(parts) < 40:
-                        continue
-                    def _f(idx: int) -> Optional[float]:
-                        try:
-                            v = float(parts[idx])
-                            return v if v > 0 else None
-                        except Exception:
-                            return None
-                    prev_close = _f(4)
-                    price = _f(3)
-                    open_p = _f(5)
-                    ref_p = price or open_p
-                    if not prev_close or not ref_p:
-                        continue
-                    open_pct = round(((open_p or ref_p) / prev_close - 1) * 100, 2)
-                    latest_pct = round((ref_p / prev_close - 1) * 100, 2)
-                    amt_wan = _f(37)
-                    amt_yi = round(amt_wan / 10000.0, 3) if amt_wan is not None else None
-                    quote_time = parts[30] if len(parts) > 30 else ""
-                    if len(quote_time) == 14:
-                        quote_time = f"{quote_time[:4]}-{quote_time[4:6]}-{quote_time[6:8]} {quote_time[8:10]}:{quote_time[10:12]}:{quote_time[12:14]}"
-                    out[sym] = {
-                        "ok": True,
-                        "symbol": sym,
-                        "name": parts[1].strip(),
-                        "prev_close": prev_close,
-                        "open_price": open_p,
-                        "latest_price": ref_p,
-                        "open_pct": open_pct,
-                        "change_pct": latest_pct,
-                        "amount_yi": amt_yi,
-                        "turnover_pct": _f(38),
-                        "quote_time": quote_time or now_iso(),
-                        "source": "腾讯公开行情(只读)",
-                    }
-            except Exception:
-                continue
-    finally:
-        sess.close()
+
+    def _fetch_batch(batch: List[str]) -> Dict[str, Dict[str, Any]]:
+        part_out: Dict[str, Dict[str, Any]] = {}
+        codes = ",".join(_tx_code(s) for s in batch)
+        url = f"https://qt.gtimg.cn/q={codes}"
+        try:
+            resp = requests.get(url, headers=headers, proxies={"http": None, "https": None}, timeout=timeout)
+            resp.raise_for_status()
+            resp.encoding = "gbk"
+            for line in resp.text.splitlines():
+                m = re.search(r'v_(?:sh|sz)(\d{6})="([^"]+)"', line)
+                if not m:
+                    continue
+                sym = m.group(1)
+                parts = m.group(2).split("~")
+                if len(parts) < 40:
+                    continue
+                def _f(idx: int) -> Optional[float]:
+                    try:
+                        v = float(parts[idx])
+                        return v if v > 0 else None
+                    except Exception:
+                        return None
+                prev_close = _f(4)
+                price = _f(3)
+                open_p = _f(5)
+                ref_p = price or open_p
+                if not prev_close or not ref_p:
+                    continue
+                open_pct = round(((open_p or ref_p) / prev_close - 1) * 100, 2)
+                latest_pct = round((ref_p / prev_close - 1) * 100, 2)
+                amt_wan = _f(37)
+                amt_yi = round(amt_wan / 10000.0, 3) if amt_wan is not None else None
+                quote_time = parts[30] if len(parts) > 30 else ""
+                if len(quote_time) == 14:
+                    quote_time = f"{quote_time[:4]}-{quote_time[4:6]}-{quote_time[6:8]} {quote_time[8:10]}:{quote_time[10:12]}:{quote_time[12:14]}"
+                part_out[sym] = {
+                    "ok": True,
+                    "symbol": sym,
+                    "name": parts[1].strip(),
+                    "prev_close": prev_close,
+                    "open_price": open_p,
+                    "latest_price": ref_p,
+                    "open_pct": open_pct,
+                    "change_pct": latest_pct,
+                    "amount_yi": amt_yi,
+                    "turnover_pct": _f(38),
+                    "quote_time": quote_time or now_iso(),
+                    "source": "腾讯公开行情(只读)",
+                }
+        except Exception:
+            return {}
+        return part_out
+
+    out: Dict[str, Dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(batches)))) as ex:
+        futs = [ex.submit(_fetch_batch, b) for b in batches]
+        for fut in as_completed(futs):
+            out.update(fut.result())
     return out
 
 
@@ -238,12 +397,14 @@ def scan_intraday_anomalies(
     universe_symbols: List[str],
     focus_symbols: List[str],
     sector_map: Optional[Dict[str, str]] = None,
+    prev_amount_map: Optional[Dict[str, float]] = None,
     min_change_pct: float = 7.0,
     max_items: int = 40,
 ) -> Dict[str, Any]:
-    """Scan free public quotes for stocks surging >= min_change_pct (default +7.0%) and flag resonance with focus pool."""
+    """Scan full-market public quotes for stocks surging >= min_change_pct (+7%) with auction volume ratio & sector resonance."""
     focus_set = {_normalize_symbol(s) for s in focus_symbols}
     sec_map = sector_map or {}
+    prev_amt_map = prev_amount_map or {}
     quotes = fetch_quotes_tencent_chunked(universe_symbols)
     anomalies: List[Dict[str, Any]] = []
     sample_time = None
@@ -252,7 +413,6 @@ def scan_intraday_anomalies(
         if not sample_time and q.get("quote_time"):
             sample_time = q["quote_time"]
         name = q.get("name") or sym
-        # Exclude ST stocks from anomaly list
         if "ST" in name.upper():
             continue
         chg = q.get("change_pct")
@@ -260,6 +420,9 @@ def scan_intraday_anomalies(
             chg = q.get("open_pct")
         if chg is None or chg < min_change_pct:
             continue
+        amt_yi = q.get("amount_yi")
+        prev_yi = prev_amt_map.get(sym)
+        vol_ratio_pct = round((amt_yi / prev_yi) * 100.0, 1) if (amt_yi and prev_yi and prev_yi > 0) else None
         is_res = sym in focus_set
         anomalies.append({
             "symbol": sym,
@@ -269,16 +432,31 @@ def scan_intraday_anomalies(
             "open_price": q.get("open_price"),
             "change_pct": chg,
             "open_pct": q.get("open_pct"),
-            "amount_yi": q.get("amount_yi"),
+            "amount_yi": amt_yi,
+            "prev_amount_yi": prev_yi,
+            "auction_vol_ratio_pct": vol_ratio_pct,
             "turnover_pct": q.get("turnover_pct"),
             "quote_time": q.get("quote_time"),
             "source": q.get("source") or "腾讯公开行情(只读)",
             "is_resonance": is_res,
         })
 
-    # Pin resonance stocks to top, then sort by change_pct desc, amount_yi desc
+    # Compute sector resonance (how many >=+7% anomalies share the same real sector)
+    sec_counts = Counter(
+        a["sector"] for a in anomalies if a["sector"] not in ("未分类", "其它行业", "")
+    )
+    for a in anomalies:
+        sc = sec_counts.get(a["sector"], 0)
+        a["sector_resonance_count"] = sc
+        a["is_sector_resonance"] = sc >= 3
+
     anomalies.sort(
-        key=lambda x: (1 if x["is_resonance"] else 0, x.get("change_pct") or 0.0, x.get("amount_yi") or 0.0),
+        key=lambda x: (
+            1 if x["is_resonance"] else 0,
+            1 if x["is_sector_resonance"] else 0,
+            x.get("change_pct") or 0.0,
+            x.get("amount_yi") or 0.0,
+        ),
         reverse=True,
     )
     phase = _detect_session_phase(sample_time)
@@ -288,9 +466,12 @@ def scan_intraday_anomalies(
         "scanned_count": len(quotes),
         "anomaly_count": len(anomalies),
         "resonance_symbols": [a["symbol"] for a in anomalies if a["is_resonance"]],
+        "hot_anomaly_sectors": [
+            {"sector": s, "count": c} for s, c in sec_counts.most_common(6) if c >= 2
+        ],
         "session_phase": phase,
         "quote_time": sample_time,
-        "source": "腾讯公开行情(只读 · 轮询延迟约3-5秒 · 0费用)",
+        "source": "腾讯公开行情(只读)",
         "items": anomalies[:max_items],
     }
 

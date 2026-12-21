@@ -38,7 +38,15 @@ from .local_kline_store import (
     load_bars_for_symbol_readonly,
     screen_local_universe,
 )
-from .preopen_triage import evaluate_preopen_triage, fetch_dual_source_quotes, scan_intraday_anomalies
+from .market_pulse import compute_market_pulse_readonly
+from .preopen_triage import (
+    evaluate_preopen_triage,
+    fetch_cls_telegraph,
+    fetch_dual_source_quotes,
+    fetch_stock_news_batch,
+    load_universe_meta_readonly,
+    scan_intraday_anomalies,
+)
 from .strategy_engine import evaluate_stage2_stock
 from .ths_screener import (
     ensure_default_replay_pack,
@@ -536,6 +544,18 @@ def start_screening_run(
             evaluated.append(cand)
 
     stage2_summary = build_stage2_exclusion_breakdown(evaluated)
+    market_pulse = None
+    if stage1_ok and source_mode == "local_db":
+        mp = compute_market_pulse_readonly(
+            trade_date=trade_date,
+            lookback_days=int(stage2_rules.get("lookback_days", 22)),
+            data_dir=data_dir,
+        )
+        if mp.get("ok"):
+            market_pulse = mp
+            deltas = mp.get("sector_deltas") or {}
+            for s_item in stage1_sector_dist:
+                s_item["delta"] = int(deltas.get(s_item.get("sector", ""), 0))
     local_vs_iwencai = None
     if stage1_ok and compare_with_local_db and source_mode in ("iwencai_live", "iwencai_import"):
         loc_res = screen_local_universe(stage2_rules, trade_date=trade_date, max_candidates=1200, data_dir=data_dir)
@@ -557,6 +577,7 @@ def start_screening_run(
         ]
         run_obj["candidates"] = evaluated
         run_obj["stage2_summary"] = stage2_summary
+        run_obj["market_pulse"] = market_pulse
         run_obj["counts"] = _recompute_counts(evaluated, len(raw_stage1_rows))
 
         if not stage1_ok:
@@ -848,20 +869,38 @@ def run_preopen_triage_for_run(
     fetcher = quote_fetcher or fetch_dual_source_quotes
     quotes = fetcher(focus_syms)
     anomaly_scan = None
+    news_payload = {"telegraph": [], "by_symbol": {}, "fetched_at": None}
     if quote_fetcher is None:
-        # Scan stage-1 active universe (plus focus) for >= +7% live/intraday anomalies via free Tencent batch quotes
-        stage1_syms = [c["symbol"] for c in (run.get("candidates") or [])]
-        sec_map = {
-            c["symbol"]: (c.get("sector") or (c.get("stage1_raw") or {}).get("sector") or "未分类")
-            for c in (run.get("candidates") or [])
-        }
+        # Full-market 4,424-stock concurrent scan (non-ST Main+ChiNext) for >= +7% anomalies + sector resonance
+        uni_meta = load_universe_meta_readonly(data_dir=data_dir)
+        if uni_meta:
+            all_syms = list(uni_meta.keys())
+            sec_map = {s: m["sector"] for s, m in uni_meta.items()}
+            prev_amt_map = {s: m["prev_amount_yi"] for s, m in uni_meta.items() if m.get("prev_amount_yi")}
+        else:
+            all_syms = list(dict.fromkeys(focus_syms + [c["symbol"] for c in (run.get("candidates") or [])]))
+            sec_map = {
+                c["symbol"]: (c.get("sector") or (c.get("stage1_raw") or {}).get("sector") or "未分类")
+                for c in (run.get("candidates") or [])
+            }
+            prev_amt_map = {}
+
         anomaly_scan = scan_intraday_anomalies(
-            universe_symbols=list(dict.fromkeys(focus_syms + stage1_syms)),
+            universe_symbols=all_syms,
             focus_symbols=focus_syms,
             sector_map=sec_map,
+            prev_amount_map=prev_amt_map,
             min_change_pct=7.0,
         )
+        # Fetch free read-only live market telegraph + stock news for focus & top anomalies
+        top_news_syms = list(dict.fromkeys(focus_syms + [a["symbol"] for a in (anomaly_scan.get("items") or [])[:6]]))
+        news_payload = {
+            "telegraph": fetch_cls_telegraph(limit=12),
+            "by_symbol": fetch_stock_news_batch(top_news_syms, limit_per_stock=4),
+            "fetched_at": now_iso(),
+        }
     triage = evaluate_preopen_triage(run.get("candidates") or [], quotes, rules=rules, anomaly_scan=anomaly_scan)
+    triage["news"] = news_payload
 
     with _RUN_LOCK:
         latest_run = _read_json_readonly(path) or run
