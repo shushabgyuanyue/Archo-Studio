@@ -52,6 +52,8 @@ def add_pnl_record(
     win_loss_ratio: Optional[str] = None,
     screenshot_path: Optional[str] = None,
     note: str = "",
+    return_reason: Optional[str] = None,
+    action_advice: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Record visible PnL values from a screenshot. Missing fields remain None (never inferred)."""
     records = load_pnl_records()
@@ -70,6 +72,8 @@ def add_pnl_record(
         "screenshot_name": saved_name,
         "screenshot_url": f"/api/pnl/image/{saved_name}" if saved_name else None,
         "note": note.strip(),
+        "return_reason": _clean_optional(return_reason),
+        "action_advice": _clean_optional(action_advice),
         "is_demo": False,
         "updated_at": now_iso(),
     }
@@ -84,6 +88,8 @@ def update_pnl_record(
     return_pct: Optional[str] = None,
     win_loss_ratio: Optional[str] = None,
     note: Optional[str] = None,
+    return_reason: Optional[str] = None,
+    action_advice: Optional[str] = None,
 ) -> Dict[str, Any]:
     records = load_pnl_records()
     for rec in records:
@@ -96,6 +102,10 @@ def update_pnl_record(
                 rec["win_loss_ratio"] = _clean_optional(win_loss_ratio)
             if note is not None:
                 rec["note"] = note.strip()
+            if return_reason is not None:
+                rec["return_reason"] = _clean_optional(return_reason)
+            if action_advice is not None:
+                rec["action_advice"] = _clean_optional(action_advice)
             rec["updated_at"] = now_iso()
             save_pnl_records(records)
             return rec
@@ -109,14 +119,24 @@ def load_operation_logs() -> List[Dict[str, Any]]:
     return json.loads(f.read_text(encoding="utf-8"))
 
 
-def add_operation_log(text: str, symbol: Optional[str] = None, title: Optional[str] = None) -> Dict[str, Any]:
+def add_operation_log(
+    text: str,
+    symbol: Optional[str] = None,
+    title: Optional[str] = None,
+    qa_pairs: Optional[List[Dict[str, str]]] = None,
+    action_advice: Optional[str] = None,
+    source: str = "agent_live",
+) -> Dict[str, Any]:
     logs = load_operation_logs()
     entry = {
         "id": f"log_{uuid.uuid4().hex[:8]}",
         "timestamp": now_iso(),
         "symbol": symbol.strip() if symbol else None,
-        "title": title.strip() if title else "操作与复盘记录",
+        "title": title.strip() if title else "语音问答复盘记录",
         "text": text.strip(),
+        "qa_pairs": qa_pairs or [],
+        "action_advice": _clean_optional(action_advice),
+        "source": source,
         "is_demo": False,
     }
     logs.insert(0, entry)
@@ -184,6 +204,8 @@ def build_continuous_return_analysis(records: Optional[List[Dict[str, Any]]] = N
             })
             continue
 
+        prev_r = valid_returns[-1] if valid_returns else None
+        delta_pct = round(r_pct - prev_r, 2) if prev_r is not None else None
         valid_returns.append(r_pct)
         nav *= (1.0 + r_pct / 100.0)
         peak_nav = max(peak_nav, nav)
@@ -194,10 +216,13 @@ def build_continuous_return_analysis(records: Optional[List[Dict[str, Any]]] = N
             "id": rec.get("id"),
             "period": rec.get("period") or "未填区间",
             "return_pct": round(r_pct, 2),
+            "delta_pct": delta_pct,
             "cum_return_pct": round((nav - 1.0) * 100.0, 2),
             "win_loss_ratio": ratio,
             "missing": False,
             "note": rec.get("note") or "",
+            "return_reason": rec.get("return_reason") or rec.get("note") or "",
+            "action_advice": rec.get("action_advice") or "",
         })
 
     # Compute current winning/losing streak from latest valid entries

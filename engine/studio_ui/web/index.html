@@ -376,9 +376,15 @@
         </div>
       </section>
 
-      <!-- 轻量只读视图：盈亏与连续收益分析（由账户截图驱动，缺项留空不推算） -->
+      <!-- 轻量只读视图：盈亏复盘（头顶操作建议 + 收益变化与归因 + Agent Live 语音问答复盘日志） -->
       <section id="view-pnl" class="view-pane">
         <div class="pnl-light-wrap">
+          <!-- 头顶操作建议卡（来自最近一次语音问答复盘与收益归因） -->
+          <div id="pnlTopAdviceCard" class="pnl-advice-banner">
+            <span class="macro-badge">操作建议</span>
+            <span id="pnlTopAdviceText" class="pnl-advice-text">发送账户收益截图并开启 Agent Live 语音复盘，系统将以问答方式沉淀明日操作建议与收益归因。</span>
+          </div>
+
           <div class="pnl-header">
             <div class="pnl-metrics">
               <div class="pnl-stat"><span class="pnl-stat-label">最新收益</span><strong id="pnlReturnVal" class="pnl-stat-value">--</strong></div>
@@ -393,15 +399,19 @@
           <div id="pnlCurveCard" class="pnl-curve-card hidden">
             <div class="pnl-curve-head">
               <div>
-                <strong>连续收益分析</strong>
+                <strong>收益变化与原因分析</strong>
                 <span id="pnlReviewHint" class="muted-text" style="margin-left:8px;"></span>
               </div>
               <div id="pnlCurveMeta" class="muted-text"></div>
             </div>
             <canvas id="pnlCurveCanvas" class="pnl-curve-canvas"></canvas>
+            <div id="pnlAttributionList" class="pnl-attr-list"></div>
           </div>
 
-          <div id="operationLogList" class="operation-log-list"></div>
+          <div class="pnl-logs-section">
+            <div class="pnl-sec-title">语音问答复盘日志</div>
+            <div id="operationLogList" class="operation-log-list"></div>
+          </div>
         </div>
       </section>
     </main>

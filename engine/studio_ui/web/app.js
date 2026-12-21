@@ -841,22 +841,62 @@
   async function loadPnlReadonly() {
     const d = await apiGet("/api/pnl");
     if (!d.ok) return;
-    const latest = (d.records || [])[0];
+    const records = d.records || [];
+    const logs = d.logs || [];
+    const latest = records[0];
     $("pnlReturnVal").textContent = (latest && latest.return_pct) || "未填写";
     $("pnlRatioVal").textContent = (latest && latest.win_loss_ratio) || "未填写";
     $("pnlPeriodVal").textContent = (latest && latest.period) || "未填写";
+
+    // 头顶操作建议（优先取最新语音复盘日志/盈亏记录里的操作建议，其次取连续收益系统建议）
     const an = d.analysis;
+    const latestAdvice =
+      (logs.find((l) => l.action_advice) && logs.find((l) => l.action_advice).action_advice) ||
+      (records.find((r) => r.action_advice) && records.find((r) => r.action_advice).action_advice) ||
+      (an && an.review_hint) ||
+      "发送账户收益截图并开启 Agent Live 语音复盘，系统将以问答方式沉淀明日操作建议与收益归因。";
+    $("pnlTopAdviceText").textContent = latestAdvice;
+
     if (an && an.valid_return_count > 0) {
       const st = an.streak || {};
       $("pnlContinuousBadge").textContent = `已录 ${an.valid_return_count} 期 · ${st.type || ""}${st.length || 0} · 累计 ${fmtPct(an.cum_return_pct)}`;
     } else {
-      $("pnlContinuousBadge").textContent = "发一张账户截图给 Agent 即可开始连续收益复盘";
+      $("pnlContinuousBadge").textContent = "发账户截图并开 Agent Live 语音即可开始复盘";
     }
     drawPnlCurve(an);
-    const logs = d.logs || [];
+
+    // 收益变化与原因归因明细
+    const attrEl = $("pnlAttributionList");
+    if (attrEl && an && (an.series || []).length) {
+      const revSeries = [...an.series].reverse().slice(0, 6);
+      attrEl.innerHTML = revSeries
+        .map((p) => {
+          const deltaTxt = p.delta_pct != null ? `（较上期 ${fmtPct(p.delta_pct)}）` : "";
+          const reasonTxt = p.return_reason || p.note || "待语音复盘补充归因";
+          return `
+            <div class="pnl-attr-row">
+              <span class="pnl-attr-period">${p.period}</span>
+              <strong class="${pctClass(p.return_pct)}">${p.return_pct != null ? fmtPct(p.return_pct) : "未填"}${deltaTxt}</strong>
+              <span class="pnl-attr-reason">${reasonTxt}</span>
+            </div>
+          `;
+        })
+        .join("");
+    } else if (attrEl) {
+      attrEl.innerHTML = "";
+    }
+
     $("operationLogList").innerHTML = logs.length
-      ? logs.map((lg) => `<article class="log-entry"><div class="log-entry-head">${lg.timestamp || ""}${lg.symbol ? " · " + lg.symbol : ""}</div><div class="log-entry-title">${lg.title || "操作日志"}</div><p class="log-entry-text">${lg.text || ""}</p></article>`).join("")
-      : '<div class="muted-text">暂无操作日志</div>';
+      ? logs
+          .map((lg) => {
+            const qaHtml = (lg.qa_pairs || []).length
+              ? `<div class="qa-list">${lg.qa_pairs.map((qa) => `<div class="qa-pair"><b>问：</b>${qa.q || ""}<br/><b>答：</b>${qa.a || ""}</div>`).join("")}</div>`
+              : "";
+            const advHtml = lg.action_advice ? `<div class="log-advice-tag">建议：${lg.action_advice}</div>` : "";
+            return `<article class="log-entry"><div class="log-entry-head">${lg.timestamp || ""}${lg.symbol ? " · " + lg.symbol : ""}</div><div class="log-entry-title">${lg.title || "语音问答复盘"}</div><p class="log-entry-text">${lg.text || ""}</p>${qaHtml}${advHtml}</article>`;
+          })
+          .join("")
+      : '<div class="muted-text">暂无复盘日志（开启 Agent Live 语音复盘后自动沉淀于此）</div>';
   }
 
   function closeDrawers() {
