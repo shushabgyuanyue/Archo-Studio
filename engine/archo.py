@@ -20,6 +20,7 @@ from core.run_service import (
     get_run_candidate_evidence,
     get_run_readonly,
     list_runs_readonly,
+    run_preopen_triage_for_run,
     search_run_candidates_readonly,
     start_screening_run,
     submit_stage2_judgments,
@@ -334,6 +335,9 @@ def cmd_run(args: argparse.Namespace) -> None:
         _emit(list_runs_readonly(limit=args.limit))
     elif args.action == "search":
         _emit(search_run_candidates_readonly(args.query or "", run_id=args.run_id, limit=args.limit))
+    elif args.action == "triage":
+        res = run_preopen_triage_for_run(run_id=args.run_id)
+        _emit(res, exit_code=0 if res.get("ok") else 1)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -439,7 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
     arc.set_defaults(func=cmd_archive)
 
     rn = sub.add_parser("run", help="共用单次运行服务（与 MCP 同一条链路，按 run_id 原子保存）")
-    rn.add_argument("action", choices=["start", "candidates", "judge", "get", "list", "search"])
+    rn.add_argument("action", choices=["start", "candidates", "judge", "get", "list", "search", "triage"])
     rn.add_argument("--run-id", dest="run_id", default=None)
     rn.add_argument("--strategy", default="limit-up-tight")
     rn.add_argument("--version", default=None)

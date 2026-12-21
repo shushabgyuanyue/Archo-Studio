@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from core.focus_enrichment import analyze_5m_structure, build_operation_rehearsal, evaluate_watch_line_drift
 from core.local_kline_store import bulk_upsert_stocks, compare_local_vs_iwencai, get_store_stats_readonly
-from core.run_service import search_run_candidates_readonly, start_screening_run
+from core.run_service import get_run_readonly, run_preopen_triage_for_run, search_run_candidates_readonly, start_screening_run
 from core.ths_screener import _gen_bars
 
 
@@ -120,3 +120,41 @@ def test_local_vs_iwencai_comparison_and_drift_check():
     assert m5_empty["available"] is False and m5_empty["status"] == "未获取"
     rh = build_operation_rehearsal("600941", "中国移动", watch, m5_empty)
     assert rh["has_5m_evidence"] is False
+
+
+def test_preopen_15m_triage_keeps_good_drops_unfit_and_marks_missing(tmp_path: Path):
+    res = start_screening_run(
+        strategy_id="limit-up-tight",
+        version="v1.0",
+        source_mode="demo",
+        trade_date="2026-12-18",
+        data_dir=tmp_path,
+    )
+    run_id = res["run_id"]
+
+    # Mock 09:20 auction quotes:
+    # 002261: +2.1% healthy -> kept
+    # 603019: -4.2% gap down -> dropped
+    # 002460: +9.1% over-gapped one-word -> dropped
+    # 000977: missing quote -> unverified
+    def fake_quotes(symbols):
+        return {
+            "002261": {"ok": True, "symbol": "002261", "name": "拓维信息", "prev_close": 24.08, "open_price": 24.59, "latest_price": 24.59, "open_pct": 2.12, "source": "mock"},
+            "603019": {"ok": True, "symbol": "603019", "name": "中科曙光", "prev_close": 63.37, "open_price": 60.71, "latest_price": 60.71, "open_pct": -4.20, "source": "mock"},
+            "002460": {"ok": True, "symbol": "002460", "name": "赣锋锂业", "prev_close": 38.00, "open_price": 41.46, "latest_price": 41.46, "open_pct": 9.11, "source": "mock"},
+        }
+
+    tri = run_preopen_triage_for_run(run_id=run_id, quote_fetcher=fake_quotes, data_dir=tmp_path)
+    assert tri["ok"] is True
+    assert tri["kept_count"] == 1 and tri["kept"][0]["symbol"] == "002261"
+    assert tri["dropped_count"] == 2
+    assert {d["symbol"] for d in tri["dropped"]} == {"603019", "002460"}
+    assert tri["unverified_count"] == 1 and tri["unverified"][0]["symbol"] == "000977"
+
+    # Verify persisted cleanly onto run_id with absolute battle_card numbers
+    loaded = get_run_readonly(run_id, data_dir=tmp_path)["run"]
+    by_sym = {c["symbol"]: c for c in loaded["candidates"]}
+    assert by_sym["002261"]["triage"]["triage_code"] == "kept"
+    assert by_sym["002261"]["battle_card"]["target_15m_amount_yi"] is not None
+    assert by_sym["603019"]["triage"]["triage_code"] == "dropped"
+

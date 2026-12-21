@@ -20,6 +20,7 @@ from core.run_service import (
     get_run_candidate_evidence,
     get_run_readonly,
     list_runs_readonly,
+    run_preopen_triage_for_run,
     search_run_candidates_readonly,
     start_screening_run,
     submit_stage2_judgments,
@@ -277,6 +278,16 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             "required": ["query"],
         },
     },
+    {
+        "name": "run_preopen_triage",
+        "description": "开盘前 15 分钟（09:15-09:30）重点池列表分析：拉取双公开源实时/竞价快照，低开破防守位或过度一致高开的直接挂掉淘汰，保留标的生成绝对数字作战卡与同花顺预警价。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "run_id": {"type": "string", "description": "可选，留空取最近一次成功运行"},
+            },
+        },
+    },
 ]
 
 TOOL_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
@@ -287,6 +298,7 @@ TOOL_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
     "get_run_result": _tool_get_run_result,
     "list_runs": list_runs_readonly,
     "search_run_candidate": search_run_candidates_readonly,
+    "run_preopen_triage": run_preopen_triage_for_run,
 }
 
 RESOURCES_SPEC = [

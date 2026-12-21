@@ -126,18 +126,24 @@
       listEl.innerHTML = `<div class="muted-text" style="padding:8px 4px;">本次运行暂无入选重点标的</div>`;
     } else {
       focusItems.forEach((c) => {
+        const tr = c.triage || null;
+        const isDropped = tr && tr.triage_code === "dropped";
+        const chip = tr
+          ? `<span class="triage-chip ${tr.triage_code}">${tr.triage_status}</span>`
+          : "";
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "");
+        btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "") + (isDropped ? " is-dropped" : "");
         btn.innerHTML = `
           <div class="stock-row-top">
             <span class="stock-row-left">
               <span class="stock-row-name">${c.name}</span>
               <span class="stock-row-code">${c.symbol}</span>
+              ${chip}
             </span>
             <span class="stock-row-pct ${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</span>
           </div>
-          <div class="stock-row-reason">${c.short_reason || ""}</div>
+          <div class="stock-row-reason">${(tr && tr.reason) || c.short_reason || ""}</div>
         `;
         btn.addEventListener("click", () => {
           state.selectedSymbol = c.symbol;
@@ -278,10 +284,39 @@
     const evScroll = $("evidenceScroll");
     const prevEvTop = evScroll.scrollTop;
 
-    // 操作预演（仅重点标的展示）
+    // 操作预演 + 绝对数字作战卡（仅重点标的展示）
     const rh = cand.operation_rehearsal;
-    $("rehearsalSection").classList.toggle("hidden", !rh);
-    $("rehearsalDivider").classList.toggle("hidden", !rh);
+    const bc = cand.battle_card;
+    const tr = cand.triage;
+    $("rehearsalSection").classList.toggle("hidden", !rh && !bc);
+    $("rehearsalDivider").classList.toggle("hidden", !rh && !bc);
+    const bn = $("battleNumbers");
+    const copyBtn = $("btnCopyAlert");
+    if (bc) {
+      bn.classList.remove("hidden");
+      $("bcBreakout").textContent = bc.breakout_alert_price ? Number(bc.breakout_alert_price).toFixed(2) : "--";
+      $("bcStop").textContent = bc.stop_alert_price ? Number(bc.stop_alert_price).toFixed(2) : "--";
+      $("bcAmt15").textContent = bc.target_15m_amount_yi ? `${bc.target_15m_amount_yi}亿` : "--";
+      copyBtn.classList.toggle("hidden", !bc.alert_copy_text);
+      copyBtn.onclick = () => {
+        if (navigator.clipboard && bc.alert_copy_text) {
+          navigator.clipboard.writeText(bc.alert_copy_text);
+          copyBtn.textContent = "已复制";
+          setTimeout(() => { copyBtn.textContent = "复制预警价"; }, 1400);
+        }
+      };
+    } else {
+      bn.classList.add("hidden");
+      copyBtn.classList.add("hidden");
+    }
+    const tb = $("triageBanner");
+    if (tr) {
+      tb.classList.remove("hidden");
+      tb.className = "triage-banner " + (tr.triage_code || "unverified");
+      tb.textContent = `09:15-09:30 竞价判定【${tr.triage_status}】：${tr.reason}`;
+    } else {
+      tb.classList.add("hidden");
+    }
     if (rh) {
       $("rhTrigger").textContent = rh.trigger_cond || "--";
       $("rhEntry").textContent = rh.entry_zone || "--";

@@ -159,7 +159,16 @@
 
             <div class="rail-scroll" id="evidenceScroll">
               <section id="rehearsalSection" class="evidence-section hidden">
-                <h3>操作预演</h3>
+                <div class="sec-head-row">
+                  <h3>作战卡与操作预演</h3>
+                  <button type="button" id="btnCopyAlert" class="btn btn-subtle btn-xs hidden">复制预警价</button>
+                </div>
+                <div id="battleNumbers" class="battle-grid hidden">
+                  <div><span class="meta-k">突破预警价</span><strong id="bcBreakout">--</strong></div>
+                  <div><span class="meta-k">破位预警价</span><strong id="bcStop">--</strong></div>
+                  <div><span class="meta-k">前15分达标额</span><strong id="bcAmt15">--</strong></div>
+                </div>
+                <div id="triageBanner" class="triage-banner hidden"></div>
                 <div class="rehearsal-card">
                   <div><span class="meta-k">触发条件</span><span id="rhTrigger">--</span></div>
                   <div><span class="meta-k">观察参考区</span><span id="rhEntry">--</span></div>

@@ -34,6 +34,7 @@ from .focus_enrichment import (
     save_watch_lines_for_symbol,
 )
 from .local_kline_store import compare_local_vs_iwencai, screen_local_universe
+from .preopen_triage import evaluate_preopen_triage, fetch_dual_source_quotes
 from .strategy_engine import evaluate_stage2_stock
 from .ths_screener import (
     ensure_default_replay_pack,
@@ -462,6 +463,23 @@ def start_screening_run(
                 cand["operation_rehearsal"] = build_operation_rehearsal(
                     cand["symbol"], cand["name"], cand["watch_lines"], cand["m5_analysis"]
                 )
+                prev_amt_yi = (cand.get("metrics") or {}).get("latest_amount_yi")
+                wmap = {w["role"]: w["price"] for w in cand["watch_lines"]}
+                brk_p, stp_p = wmap.get("breakout"), wmap.get("stop_loss")
+                t15_yi = round(prev_amt_yi * 0.35, 2) if prev_amt_yi else None
+                cand["battle_card"] = {
+                    "breakout_alert_price": brk_p,
+                    "support_price": wmap.get("support"),
+                    "stop_alert_price": stp_p,
+                    "prev_day_amount_yi": prev_amt_yi,
+                    "target_15m_amount_yi": t15_yi,
+                    "alert_copy_text": (
+                        f"{cand['name']}({cand['symbol']}) 突破预警>={brk_p:.2f} | 破位预警<={stp_p:.2f}"
+                        + (f" | 前15分达标额>={t15_yi:.2f}亿" if t15_yi else "")
+                        if (brk_p and stp_p)
+                        else f"{cand['name']}({cand['symbol']}) 待补关键价位"
+                    ),
+                }
                 save_watch_lines_for_symbol(
                     cand["symbol"],
                     cand["name"],
@@ -764,4 +782,55 @@ def search_run_candidates_readonly(
         "total_pool": len(run.get("candidates") or []),
         "match_count": len(matches),
         "matches": matches,
+    }
+
+
+def run_preopen_triage_for_run(
+    run_id: Optional[str] = None,
+    quote_fetcher: Optional[Any] = None,
+    rules: Optional[Dict[str, Any]] = None,
+    data_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Run 09:15-09:30 pre-open list analysis on focus stocks of a run and persist results atomically."""
+    with _RUN_LOCK:
+        idx = _load_index_readonly(data_dir)
+        target_id = run_id or idx.get("latest_success_run_id") or idx.get("latest_run_id")
+        if not target_id:
+            return {"ok": False, "error": "暂无可用的运行记录，请先执行盘前筛选"}
+        path = _run_path(target_id, data_dir)
+        run = _read_json_readonly(path)
+        if not run:
+            return {"ok": False, "error": f"未找到运行记录: {target_id}"}
+
+    focus_syms = [c["symbol"] for c in (run.get("candidates") or []) if c.get("decision") == "入选"]
+    if not focus_syms:
+        return {"ok": False, "error": f"运行 {target_id} 无入选重点标的，无需竞价筛查"}
+
+    fetcher = quote_fetcher or fetch_dual_source_quotes
+    quotes = fetcher(focus_syms)
+    triage = evaluate_preopen_triage(run.get("candidates") or [], quotes, rules=rules)
+
+    with _RUN_LOCK:
+        latest_run = _read_json_readonly(path) or run
+        latest_run["preopen_triage"] = {k: v for k, v in triage.items() if k != "by_symbol"}
+        by_sym = triage.get("by_symbol") or {}
+        for c in latest_run.get("candidates") or []:
+            if c["symbol"] in by_sym:
+                c["triage"] = by_sym[c["symbol"]]
+                c["battle_card"] = by_sym[c["symbol"]].get("battle_card") or c.get("battle_card")
+        latest_run["updated_at"] = now_iso()
+        _atomic_write_json(path, latest_run)
+        _update_index_for_run(latest_run, data_dir=data_dir)
+
+    return {
+        "ok": True,
+        "run_id": target_id,
+        "evaluated_at": triage["evaluated_at"],
+        "total_focus": triage["total_focus"],
+        "kept_count": triage["kept_count"],
+        "dropped_count": triage["dropped_count"],
+        "unverified_count": triage["unverified_count"],
+        "kept": triage["kept"],
+        "dropped": triage["dropped"],
+        "unverified": triage["unverified"],
     }
