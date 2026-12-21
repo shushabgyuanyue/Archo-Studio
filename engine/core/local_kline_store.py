@@ -418,7 +418,7 @@ def sync_active_a_share_universe(
             for row in rows:
                 sym = str(row.get("code") or "")
                 name = str(row.get("name") or sym)
-                if len(sym) == 6 and sym not in seen and "ST" not in name.upper() and not sym.startswith(("688", "8", "4", "9")):
+                if len(sym) == 6 and sym not in seen and sym.startswith(("60", "68", "00", "30")):
                     seen.add(sym)
                     stocks_meta.append({"symbol": sym, "name": name})
         except Exception:
@@ -451,7 +451,7 @@ def sync_active_a_share_universe(
                 for row in diff:
                     sym = str(row.get("f12") or "")
                     name = str(row.get("f14") or sym)
-                    if len(sym) == 6 and sym not in seen and "ST" not in name.upper() and not sym.startswith("688"):
+                    if len(sym) == 6 and sym not in seen and sym.startswith(("60", "68", "00", "30")):
                         seen.add(sym)
                         stocks_meta.append({"symbol": sym, "name": name})
             except Exception:
