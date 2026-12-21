@@ -417,7 +417,9 @@ def start_screening_run(
         stage1_status = "ok" if stage1_ok else "local_db_empty"
         stage1_error = res.get("error")
         data_as_of = res.get("trade_date") or queried_at
+        stage1_sector_dist: List[Dict[str, Any]] = []
         if stage1_ok:
+            stage1_sector_dist = res.get("sector_distribution") or []
             raw_stage1_rows = res.get("candidates") or []
     elif source_mode == "iwencai_live":
         res = fetch_iwc(query, max_candidates=max_candidates)
@@ -526,6 +528,7 @@ def start_screening_run(
         run_obj["stage1"]["status"] = stage1_status
         run_obj["stage1"]["error"] = stage1_error
         run_obj["stage1"]["local_vs_iwencai"] = local_vs_iwencai
+        run_obj["stage1"]["sector_distribution"] = stage1_sector_dist if source_mode == "local_db" else []
         run_obj["stage1"]["raw_candidates"] = [
             {k: v for k, v in r.items() if k != "bars"} for r in raw_stage1_rows
         ]

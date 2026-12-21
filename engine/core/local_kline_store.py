@@ -35,10 +35,14 @@ def _connect(data_dir: Optional[Path] = None) -> sqlite3.Connection:
             name TEXT NOT NULL,
             market TEXT DEFAULT 'main',
             is_st INTEGER DEFAULT 0,
+            sector TEXT DEFAULT '未分类',
             updated_at TEXT
         );
         """
     )
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(stocks)").fetchall()}
+    if "sector" not in cols:
+        conn.execute("ALTER TABLE stocks ADD COLUMN sector TEXT DEFAULT '未分类'")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS daily_bars (
@@ -231,7 +235,7 @@ def screen_local_universe(
     exclude_st: bool = True,
     exclude_bj: bool = True,
     exclude_star: bool = True,
-    min_turnover_pct: float = 1.0,
+    min_turnover_pct: float = 0.0,
     max_candidates: int = 1200,
     data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
@@ -257,7 +261,11 @@ def screen_local_universe(
             return {"ok": False, "source": "自建本地日线库", "error": "本地日线库为空", "candidates": []}
 
         # Filter universe metadata
-        stock_rows = conn.execute("SELECT symbol, name, market, is_st FROM stocks").fetchall()
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(stocks)").fetchall()}
+        has_sector = "sector" in cols
+        stock_rows = conn.execute(
+            "SELECT symbol, name, market, is_st" + (", sector" if has_sector else "") + " FROM stocks"
+        ).fetchall()
         eligible_meta = {}
         for s in stock_rows:
             if exclude_st and s["is_st"]:
@@ -266,7 +274,10 @@ def screen_local_universe(
                 continue
             if exclude_star and s["market"] == "star":
                 continue
-            eligible_meta[s["symbol"]] = dict(s)
+            d = dict(s)
+            if not has_sector or not d.get("sector"):
+                d["sector"] = "未分类"
+            eligible_meta[s["symbol"]] = d
 
         # Pull recent window dates (lookback + 10 trading days)
         dates_rows = conn.execute(
@@ -314,25 +325,114 @@ def screen_local_universe(
                 "symbol": sym,
                 "name": eligible_meta[sym]["name"],
                 "market": eligible_meta[sym]["market"],
+                "sector": eligible_meta[sym].get("sector") or "未分类",
                 "price": latest["close"],
                 "change_pct": latest["change_pct"],
                 "amount_raw": latest["amount"],
-                "ths_stage1_reason": f"自建库一筛命中：近{lookback}日有涨停且换手 {latest['turnover_pct']:.2f}%",
+                "ths_stage1_reason": f"自建库一筛命中：近{lookback}日精确涨停",
                 "bars": bars,
                 "data_time": latest["date"],
             })
 
         candidates.sort(key=lambda x: x.get("amount_raw") or 0, reverse=True)
+        sec_counts: Dict[str, int] = {}
+        for c_item in candidates:
+            sec = c_item.get("sector") or "未分类"
+            sec_counts[sec] = sec_counts.get(sec, 0) + 1
+        total_c = max(len(candidates), 1)
+        sector_dist = [
+            {"sector": k, "count": v, "pct": round(v / total_c * 100.0, 1)}
+            for k, v in sorted(sec_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            if k != "未分类"
+        ][:8]
         return {
             "ok": True,
             "source": "自建本地日线库",
             "trade_date": max_date,
             "universe_checked": len(eligible_meta),
             "count": len(candidates),
+            "sector_distribution": sector_dist,
             "candidates": candidates[:max_candidates],
         }
     finally:
         conn.close()
+
+
+def sync_stock_sectors_sina(workers: int = 8, data_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Sync real A-share industry sector labels from Sina public 49-sector classification into local SQLite."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import json as _json
+    import requests
+    from requests.adapters import HTTPAdapter
+
+    no_proxy = {"http": None, "https": None}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    session = requests.Session()
+    session.proxies = no_proxy
+    adapter = HTTPAdapter(pool_connections=max(workers, 10), pool_maxsize=max(workers, 10))
+    session.mount("https://", adapter)
+
+    try:
+        r = session.get("https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php", headers=headers, timeout=10)
+        r.raise_for_status()
+        raw_json = r.text.split("=", 1)[1].strip().rstrip(";")
+        hy_map = _json.loads(raw_json)
+    except Exception as exc:
+        session.close()
+        return {"ok": False, "error": f"获取新浪行业列表失败: {exc}", "updated": 0}
+
+    nodes = []
+    for node_id, val in hy_map.items():
+        parts = str(val).split(",")
+        if len(parts) >= 2:
+            nodes.append((node_id, parts[1].strip()))
+
+    sym_to_sector: Dict[str, str] = {}
+
+    def _fetch_node(node_id: str, sec_name: str) -> List[Tuple[str, str]]:
+        out: List[Tuple[str, str]] = []
+        for pn in range(1, 15):
+            try:
+                rr = session.get(
+                    "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData",
+                    params={"page": str(pn), "num": "100", "sort": "symbol", "asc": "1", "node": node_id},
+                    headers=headers,
+                    timeout=8,
+                )
+                rr.raise_for_status()
+                rows = rr.json() or []
+                if not isinstance(rows, list) or not rows:
+                    break
+                for row in rows:
+                    code = str(row.get("code") or "")
+                    if len(code) == 6:
+                        out.append((code, sec_name))
+                if len(rows) < 100:
+                    break
+            except Exception:
+                break
+        return out
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(_fetch_node, nid, sname) for nid, sname in nodes]
+        for f in as_completed(futs):
+            for code, sname in f.result():
+                sym_to_sector[code] = sname
+    session.close()
+
+    if not sym_to_sector:
+        return {"ok": False, "error": "未解析到个股行业归属", "updated": 0}
+
+    conn = _connect(data_dir)
+    try:
+        conn.executemany(
+            "UPDATE stocks SET sector=? WHERE symbol=?",
+            [(sec, sym) for sym, sec in sym_to_sector.items()],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True, "sectors_count": len(nodes), "updated_stocks": len(sym_to_sector)}
 
 
 def compare_local_vs_iwencai(

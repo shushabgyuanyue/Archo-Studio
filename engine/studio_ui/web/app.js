@@ -155,24 +155,71 @@
       });
     }
 
-    // 二筛排除原因占比（不堆千只全量列表）
+    // 二筛排除原因占比（彩色堆叠条 + 点击穿透查看具体淘汰标的）
     const summary = run.stage2_summary || {};
     const bd = summary.breakdown || [];
     const bdBox = $("breakdownBox");
+    const bdPalette = ["#4b5563", "#d97706", "#dc2626", "#2563eb", "#7c3aed", "#0d9488"];
     if (bd.length) {
       bdBox.classList.remove("hidden");
       $("cntNonFocus").textContent = `${summary.excluded_or_unverified_count || 0} 只`;
-      $("breakdownList").innerHTML = bd
+      $("bdStackedBar").innerHTML = bd
+        .map((it, idx) => `<span style="width:${Math.max(2, it.pct_of_excluded || it.pct_of_pool)}%;background:${bdPalette[idx % bdPalette.length]}" title="${it.reason}: ${it.count}只 (${it.pct_of_pool}%)"></span>`)
+        .join("");
+
+      const bdList = $("breakdownList");
+      bdList.innerHTML = "";
+      bd.forEach((it, idx) => {
+        const color = bdPalette[idx % bdPalette.length];
+        const det = document.createElement("details");
+        det.className = "bd-fold";
+        const samples = it.samples || [];
+        det.innerHTML = `
+          <summary class="bd-row">
+            <div class="bd-top">
+              <span class="bd-label-dot"><i style="background:${color}"></i>${it.reason}</span>
+              <span>${it.pct_of_pool}% (${it.count})</span>
+            </div>
+            <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, it.pct_of_pool)}%;background:${color}"></div></div>
+          </summary>
+          <div class="bd-samples">
+            ${samples.length
+              ? samples.map((s) => `<button type="button" class="bd-sample-chip" data-sym="${s.symbol}">${s.name} <span>${s.symbol}</span></button>`).join("")
+              : '<span class="muted-text">暂无样本</span>'}
+          </div>
+        `;
+        det.querySelectorAll(".bd-sample-chip").forEach((chipBtn) => {
+          chipBtn.addEventListener("click", () => {
+            state.selectedSymbol = chipBtn.dataset.sym;
+            renderWatchlist();
+            renderDetail();
+            closeDrawers();
+          });
+        });
+        bdList.appendChild(det);
+      });
+    } else {
+      bdBox.classList.add("hidden");
+    }
+
+    // 初筛热点板块分布 Top 6
+    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 6);
+    const secBox = $("sectorBox");
+    if (secDist.length) {
+      secBox.classList.remove("hidden");
+      $("cntStage1Sec").textContent = `${counts.stage1_candidates || 0} 只`;
+      const maxPct = Math.max(...secDist.map((x) => x.pct || 0), 1);
+      $("sectorList").innerHTML = secDist
         .map(
-          (it) => `
+          (s) => `
         <div class="bd-row">
-          <div class="bd-top"><span>${it.reason}</span><span>${it.pct_of_pool}% (${it.count})</span></div>
-          <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, it.pct_of_pool)}%"></div></div>
+          <div class="bd-top"><span>${s.sector}</span><span>${s.count}只 (${s.pct}%)</span></div>
+          <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, (s.pct / maxPct) * 100)}%;background:#1c1d20"></div></div>
         </div>`
         )
         .join("");
     } else {
-      bdBox.classList.add("hidden");
+      secBox.classList.add("hidden");
     }
 
     scrollEl.scrollTop = prevScroll;

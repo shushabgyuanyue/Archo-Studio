@@ -44,13 +44,17 @@ def is_limit_up_bar(
     prev_close: Optional[float] = None,
     min_lu_pct_fallback: Optional[float] = None,
 ) -> bool:
-    """Check whether a daily bar closed at exact exchange limit-up price (handles low-price cent rounding)."""
+    """Check whether a daily bar closed at exact exchange limit-up price (handles low-price cent rounding).
+    When prev_close > 0, strictly enforces exact exchange limit-up price (no loose 9.8% false positives).
+    """
     close_p = float(bar.get("close") or 0.0)
     chg = float(bar.get("change_pct") or 0.0)
     if prev_close is not None and prev_close > 0 and close_p > 0:
         lu_p = calc_exchange_limit_up_price(symbol, name, prev_close)
-        if close_p >= lu_p - 0.005:
+        # Exclude IPO day-1 unlimited surge (> 40% on main/chinext) when counting standard limit-up
+        if close_p >= lu_p - 0.005 and chg <= 22.0:
             return True
+        return False
     if min_lu_pct_fallback is not None:
         return chg >= min_lu_pct_fallback
     sym = str(symbol or "")
