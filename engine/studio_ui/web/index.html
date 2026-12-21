@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Archo Studio · 策略工作台</title>
+  <title>Archo Studio · 标的观察</title>
   <link rel="stylesheet" href="/assets/studio.css" />
 </head>
 <body>
@@ -21,15 +21,15 @@
         <nav class="side-nav" aria-label="主导航">
           <button type="button" class="side-nav-btn active" data-view="view-workbench">
             <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 10h18M9 10v10"/></svg>
-            <span>策略工作台</span>
+            <span>标的观察</span>
           </button>
           <button type="button" class="side-nav-btn" data-view="view-triage">
             <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-            <span>开盘15分检测</span>
+            <span>集合竞价观测</span>
           </button>
           <button type="button" class="side-nav-btn" data-view="view-pnl">
             <svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
-            <span>盈亏与日志</span>
+            <span>盈亏复盘</span>
           </button>
         </nav>
       </div>
@@ -63,7 +63,7 @@
           <button type="button" id="btnToggleSidebar" class="icon-btn" title="展开或收起侧栏" aria-label="切换侧栏">
             <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
           </button>
-          <h1 id="pageTitle" class="page-title">策略工作台</h1>
+          <h1 id="pageTitle" class="page-title">标的观察</h1>
           <div id="dateBarWrap" class="date-bar-wrap">
             <button type="button" id="btnPrevDate" class="date-step-btn" title="上一交易日">‹</button>
             <button type="button" id="btnDateTrigger" class="date-trigger-btn" aria-expanded="false">
@@ -87,9 +87,9 @@
         </div>
 
         <div class="top-right">
-          <button type="button" id="btnSkillLibrary" class="strategy-pill strategy-btn" title="查看 Archo Studio 全部 Skill 标准文档">Skill 库</button>
-          <button type="button" id="btnBacktestDocs" class="strategy-pill strategy-btn" title="查看历史回测记录与结论">回测记录</button>
           <button type="button" id="strategyBadge" class="strategy-pill strategy-btn" title="查看当前策略规则配置">未加载运行</button>
+          <button type="button" id="btnBacktestDocs" class="strategy-pill strategy-btn" title="查看历史回测记录与结论">回测记录</button>
+          <button type="button" id="btnSkillLibrary" class="strategy-pill strategy-btn" title="查看 Archo Studio 全部 Skill 标准文档">Skill 库</button>
           <span id="runStatusPill" class="status-pill hidden">--</span>
           <button type="button" id="btnToggleEvidence" class="btn btn-subtle btn-sm evidence-toggle-btn" aria-expanded="false">
             <span>作战卡</span>
@@ -262,7 +262,7 @@
         <div class="drill-wrap">
           <div class="drill-header">
             <div class="drill-header-left">
-              <button type="button" id="btnBackWorkbench" class="btn btn-subtle btn-sm drill-back-btn">← 返回工作台</button>
+              <button type="button" id="btnBackWorkbench" class="btn btn-subtle btn-sm drill-back-btn">← 返回</button>
               <div class="drill-title-group">
                 <div class="drill-title-row">
                   <h2 id="drillTitle">明细列表</h2>
@@ -298,13 +298,12 @@
         <div class="drill-wrap">
           <div class="drill-header">
             <div class="drill-header-left">
-              <button type="button" id="btnBackFromBacktests" class="btn btn-subtle btn-sm drill-back-btn">← 返回工作台</button>
+              <button type="button" id="btnBackFromBacktests" class="btn btn-subtle btn-sm drill-back-btn">← 返回</button>
               <div class="drill-title-group">
                 <div class="drill-title-row">
-                  <h2>历史回测记录</h2>
+                  <h2>回测记录</h2>
                   <span id="btTotalPill" class="drill-count-pill">0 份</span>
                 </div>
-                <span class="muted-text">按时间倒序列出所有策略回测归档，点击任意标题查看完整数据与结论</span>
               </div>
             </div>
           </div>
@@ -329,32 +328,27 @@
       <section id="view-triage" class="view-pane">
         <div class="triage-console-wrap">
           <div class="triage-console-head">
-            <div>
-              <div class="triage-title-row">
-                <h2 style="margin:0;font-size:17px;">开盘 15 分钟作战台（09:15–09:30）</h2>
-                <span id="triagePhaseBadge" class="triage-phase-badge hidden">--</span>
-              </div>
-              <span id="triageConsoleSub" class="muted-text">按标签权重自动排序（昨日重点池 × 今日 ≥+7% 异动置顶），点击标的右侧查看实时详情与作战卡</span>
+            <div class="triage-title-row" style="margin:0;">
+              <span id="triagePhaseBadge" class="triage-phase-badge hidden">--</span>
+              <span id="triageConsoleSub" class="muted-text">--</span>
             </div>
             <div id="triageSummaryPills" class="triage-pills"></div>
           </div>
 
           <div id="triageEmptyState" class="empty-run-state hidden">
-            <h2>当前未进入 09:15–09:30 竞价窗口或尚未触发检测</h2>
-            <p>实盘请于交易日 09:15–09:30 在桌面 Agent 说「跑开盘 15 分钟竞价检测」（或执行 <code>archo.py run triage</code>），系统只读拉取免费公开行情，不编造、不预填数据。</p>
+            <h2>暂无竞价观测数据</h2>
+            <p>交易日 09:15–09:30 触发竞价检测后自动展示。</p>
           </div>
 
           <div id="triageMasterDetail" class="triage-md-grid hidden">
-            <!-- 左栏：统一优先级作战队列（标签越多/权重越高越靠前） -->
             <div class="triage-col-card">
               <div class="triage-col-head">
-                <strong>作战优先级队列</strong>
+                <strong>优先级队列</strong>
                 <span id="triageQueueMeta" class="muted-text">0 只</span>
               </div>
               <div id="triageQueueList" class="triage-col-body"></div>
             </div>
 
-            <!-- 右栏：选中标的实时详情 + 作战卡 -->
             <div id="triageDetailPane" class="triage-col-card triage-detail-pane"></div>
           </div>
         </div>

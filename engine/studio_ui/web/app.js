@@ -935,13 +935,10 @@
     mdEl.classList.remove("hidden");
 
     const phase = triage.session_phase || {};
-    if (phase.label) {
-      phaseEl.textContent = phase.label;
-      phaseEl.className = "triage-phase-badge " + (phase.is_live_window ? "live" : "closed");
-      phaseEl.classList.remove("hidden");
-    } else {
-      phaseEl.classList.add("hidden");
-    }
+    const phaseShort = phase.code === "call_auction" ? "实时竞价" : phase.code === "intraday" ? "盘中实时" : "收盘快照";
+    phaseEl.textContent = phaseShort;
+    phaseEl.className = "triage-phase-badge " + (phase.is_live_window ? "live" : "closed");
+    phaseEl.classList.remove("hidden");
 
     const anomalies = triage.anomalies || [];
     const anomMeta = triage.anomaly_meta || {};
@@ -949,7 +946,7 @@
     const candMap = {};
     (run.candidates || []).forEach((c) => { candMap[c.symbol] = c; });
 
-    $("triageConsoleSub").textContent = `快照时间：${anomMeta.quote_time || triage.evaluated_at || "--"} · 数据源：${anomMeta.source || "腾讯公开行情(只读 · 约3-5秒延迟 · 0费用)"}`;
+    $("triageConsoleSub").textContent = `快照 ${anomMeta.quote_time || triage.evaluated_at || "--"}`;
     pillsEl.innerHTML = `
       <span class="status-pill ${resCount > 0 ? "st-res" : ""}">双向共振 ${resCount}</span>
       <span class="status-pill st-ok">昨日重点 ${triage.kept_count}</span>
@@ -1007,7 +1004,7 @@
           inAnomaly: true,
           triageCode: "anomaly",
           triageStatus: "今日异动",
-          triageReason: "今日盘中/竞价涨幅 ≥ +7%，非昨日重点池，需核对资金力度与消息面催化",
+          triageReason: "",
           battleCard: cand.battle_card || null,
           rehearsal: cand.operation_rehearsal || null,
           m5: cand.m5_analysis || null,
@@ -1066,7 +1063,7 @@
     });
 
     queue.sort((a, b) => b.score - a.score);
-    $("triageQueueMeta").textContent = `共 ${queue.length} 只 · 按优先级排序`;
+    $("triageQueueMeta").textContent = `${queue.length} 只`;
 
     if (!state.selectedTriageSymbol || !mergedMap[state.selectedTriageSymbol]) {
       state.selectedTriageSymbol = queue.length ? queue[0].symbol : null;
@@ -1145,36 +1142,29 @@
             <div class="td-stat"><span class="meta-k">实时换手率</span><strong>${q.turnover_pct != null ? Number(q.turnover_pct).toFixed(2) + "%" : "--"}</strong></div>
           </div>
 
-          <!-- 判定结论条 -->
-          <div class="td-verdict ${cur.isDropped ? "dropped" : cur.inFocus ? "kept" : "anom"}">
-            <strong>${cur.triageStatus}</strong>
-            <span>${cur.triageReason}</span>
-          </div>
+          ${cur.triageReason ? `<div class="td-verdict ${cur.isDropped ? "dropped" : "kept"}"><strong>${cur.triageStatus}</strong><span>${cur.triageReason}</span></div>` : ""}
 
           ${bc ? `
             <div class="td-section">
-              <div class="td-sec-title">绝对数字作战卡</div>
+              <div class="td-sec-title">作战卡</div>
               <div class="battle-grid" style="margin-bottom:10px;">
                 <div><span class="meta-k">突破预警</span><strong class="num-up">${brkP ? brkP.toFixed(2) : "--"}</strong></div>
                 <div><span class="meta-k">破位防守</span><strong class="num-down">${stpP ? stpP.toFixed(2) : "--"}</strong></div>
-                <div><span class="meta-k">前15分达标额</span><strong>${bc.target_15m_amount_yi ? bc.target_15m_amount_yi + "亿" : "--"}</strong></div>
+                <div><span class="meta-k">前15分达标</span><strong>${bc.target_15m_amount_yi ? bc.target_15m_amount_yi + "亿" : "--"}</strong></div>
               </div>
               ${gaugeHtml}
               <div class="kv-grid" style="margin-top:10px;">
-                <div class="kv-row"><span class="meta-k">观察区间</span><strong>${(rh && rh.entry_zone) || "--"}</strong></div>
                 <div class="kv-row"><span class="meta-k">5分均价线</span><strong>${m5 && m5.available && m5.vwap_proxy ? Number(m5.vwap_proxy).toFixed(2) : "未获取"}</strong></div>
-                <div class="kv-row"><span class="meta-k">形态结构</span><strong>${cur.shortReason || "--"}</strong></div>
-                <div class="kv-row"><span class="meta-k">放弃红线</span><strong>${stpP ? "破 " + stpP.toFixed(2) + " 或跌破分时均价线" : "--"}</strong></div>
+                <div class="kv-row"><span class="meta-k">核心形态</span><strong>${cur.shortReason || "--"}</strong></div>
               </div>
             </div>
           ` : `
             <div class="td-section">
-              <div class="td-sec-title">今日突发异动 · 临盘核对清单</div>
+              <div class="td-sec-title">异动核对</div>
               <div class="kv-grid" style="margin-top:4px;">
                 <div class="kv-row"><span class="meta-k">所属板块</span><strong>${cur.sector}</strong></div>
-                <div class="kv-row"><span class="meta-k">资金承接</span><strong>${(q.amount_yi || 0) >= 10 ? "大额主攻（≥10亿）" : (q.amount_yi || 0) >= 3 ? "流动性达标（≥3亿）" : "成交偏小，谨防脉冲"}</strong></div>
-                <div class="kv-row"><span class="meta-k">筹码换手</span><strong>${q.turnover_pct != null ? (Number(q.turnover_pct) >= 15 ? "高换手分歧/接力（" + Number(q.turnover_pct).toFixed(1) + "%）" : "换手温和（" + Number(q.turnover_pct).toFixed(1) + "%）") : "--"}</strong></div>
-                <div class="kv-row"><span class="meta-k">操作提醒</span><strong>非昨日重点池，先核对板块梯队与突发催化再决定是否跟随</strong></div>
+                <div class="kv-row"><span class="meta-k">资金级别</span><strong>${(q.amount_yi || 0) >= 10 ? "大额主攻（≥10亿）" : (q.amount_yi || 0) >= 3 ? "流动性达标（≥3亿）" : "成交偏小"}</strong></div>
+                <div class="kv-row"><span class="meta-k">换手水平</span><strong>${q.turnover_pct != null ? (Number(q.turnover_pct) >= 15 ? "高换手（" + Number(q.turnover_pct).toFixed(1) + "%）" : "温和（" + Number(q.turnover_pct).toFixed(1) + "%）") : "--"}</strong></div>
               </div>
             </div>
           `}
@@ -1247,7 +1237,7 @@
         $("sourceBadge").classList.toggle("hidden", isPnl || !state.run || !state.run.is_demo);
         $("strategyBadge").classList.toggle("hidden", isPnl);
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
-        $("pageTitle").textContent = isWb ? "策略工作台" : state.view === "view-triage" ? "开盘15分检测" : "盈亏与日志";
+        $("pageTitle").textContent = isWb ? "标的观察" : state.view === "view-triage" ? "集合竞价观测" : "盈亏复盘";
         syncUrlState();
         closeDrawers();
         if (isPnl) loadPnlReadonly();
@@ -1478,18 +1468,25 @@
           $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">暂无 Skill 文档</div>';
           return;
         }
-        $("stratModalBody").innerHTML = `
-          <div class="skill-lib-grid">
-            <div class="skill-lib-nav">
-              ${skills
+        const sysSkills = skills.map((sk, i) => ({ ...sk, _idx: i })).filter((sk) => sk.category === "系统 Skill");
+        const stratSkills = skills.map((sk, i) => ({ ...sk, _idx: i })).filter((sk) => sk.category !== "系统 Skill");
+        const renderGroup = (title, arr) =>
+          arr.length
+            ? `<div class="skill-group-head">${title}<span>${arr.length}</span></div>` +
+              arr
                 .map(
-                  (sk, i) => `
-                  <button type="button" class="skill-nav-item${i === 0 ? " active" : ""}" data-ski="${i}">
-                    <span class="sk-cat">${sk.category}</span>
+                  (sk) => `
+                  <button type="button" class="skill-nav-item${sk._idx === 0 ? " active" : ""}" data-ski="${sk._idx}">
                     <strong>${sk.id}</strong>
                   </button>`
                 )
-                .join("")}
+                .join("")
+            : "";
+        $("stratModalBody").innerHTML = `
+          <div class="skill-lib-grid">
+            <div class="skill-lib-nav">
+              ${renderGroup("系统 Skill", sysSkills)}
+              ${renderGroup("策略 Skill", stratSkills)}
             </div>
             <div class="skill-lib-reader">
               <div id="skillPathMeta" class="muted-text" style="margin-bottom:8px;">${skills[0].path}</div>
@@ -1519,7 +1516,7 @@
       document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === "view-backtests"));
       document.querySelectorAll(".side-nav-btn").forEach((b) => b.classList.remove("active"));
       $("sidebarWatchlist").classList.add("hidden");
-      $("pageTitle").textContent = "历史回测记录";
+      $("pageTitle").textContent = "回测记录";
       const listEl = $("btReportList");
       const bodyEl = $("btReaderBody");
       listEl.innerHTML = '<div class="muted-text" style="padding:14px;">正在读取回测归档...</div>';
