@@ -6,6 +6,7 @@ stored separately and remain fully traceable. Missing data is always flagged as
 """
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from .config import load_strategy, now_iso
@@ -17,6 +18,45 @@ from .ths_screener import (
     screen_from_ths_file,
     screen_via_iwencai,
 )
+
+
+def calc_exchange_limit_up_price(symbol: str, name: str, prev_close: float) -> float:
+    """Exact A-share exchange limit-up price (ROUND_HALF_UP to 0.01 yuan)."""
+    if prev_close <= 0:
+        return 0.0
+    sym = str(symbol or "")
+    nm = str(name or "").upper()
+    if "ST" in nm:
+        rate = Decimal("1.05")
+    elif sym.startswith(("300", "301", "688")):
+        rate = Decimal("1.20")
+    elif sym.startswith(("8", "4", "9")):
+        rate = Decimal("1.30")
+    else:
+        rate = Decimal("1.10")
+    return float((Decimal(str(prev_close)) * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def is_limit_up_bar(
+    symbol: str,
+    name: str,
+    bar: Dict[str, Any],
+    prev_close: Optional[float] = None,
+    min_lu_pct_fallback: Optional[float] = None,
+) -> bool:
+    """Check whether a daily bar closed at exact exchange limit-up price (handles low-price cent rounding)."""
+    close_p = float(bar.get("close") or 0.0)
+    chg = float(bar.get("change_pct") or 0.0)
+    if prev_close is not None and prev_close > 0 and close_p > 0:
+        lu_p = calc_exchange_limit_up_price(symbol, name, prev_close)
+        if close_p >= lu_p - 0.005:
+            return True
+    if min_lu_pct_fallback is not None:
+        return chg >= min_lu_pct_fallback
+    sym = str(symbol or "")
+    nm = str(name or "").upper()
+    thresh = 4.9 if "ST" in nm else (19.5 if sym.startswith(("300", "301", "688")) else 9.8)
+    return chg >= thresh
 
 
 def evaluate_stage2_stock(stock: Dict[str, Any], rules: Dict[str, Any]) -> Dict[str, Any]:
@@ -57,7 +97,8 @@ def evaluate_stage2_stock(stock: Dict[str, Any], rules: Dict[str, Any]) -> Dict[
     window = bars[-min(len(bars), lookback + 5):]
     lu_idx = None
     for idx in range(len(window) - 1, -1, -1):
-        if window[idx]["change_pct"] >= min_lu_pct:
+        prev_c = window[idx - 1]["close"] if idx > 0 else None
+        if is_limit_up_bar(symbol, name, window[idx], prev_close=prev_c, min_lu_pct_fallback=min_lu_pct):
             lu_idx = idx
             break
 

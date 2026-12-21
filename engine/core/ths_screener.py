@@ -30,8 +30,8 @@ def _market_secid(symbol: str) -> str:
     return f"0.{sym}"
 
 
-def fetch_daily_klines_eastmoney(symbol: str, limit: int = 250, timeout: int = 10) -> Dict[str, Any]:
-    """Fetch read-only pre-adjusted daily OHLCV K-lines (direct connect, bypassing proxy; Tencent fallback)."""
+def fetch_daily_klines_eastmoney(symbol: str, limit: int = 260, timeout: int = 8) -> Dict[str, Any]:
+    """Fetch read-only pre-adjusted daily OHLCV K-lines (Tencent newfqkline primary with exact amount/turnover; Eastmoney fallback)."""
     sym = _normalize_symbol(symbol)
     secid = _market_secid(sym)
     url = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
@@ -50,10 +50,10 @@ def fetch_daily_klines_eastmoney(symbol: str, limit: int = 250, timeout: int = 1
     }
     no_proxy = {"http": None, "https": None}
 
-    # Primary: Tencent pre-adjusted daily K-line (fast, stable, no rate-limit drops)
+    # Primary: Tencent newfqkline pre-adjusted daily K-line (real turnover_pct + real amount in 万元, 0.00% error)
     try:
         tx_sym = f"sh{sym}" if sym.startswith(("6", "9")) else f"sz{sym}"
-        tx_url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tx_sym},day,,,{limit},qfq"
+        tx_url = f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={tx_sym},day,,,{limit},qfq"
         r2 = requests.get(tx_url, headers=headers, proxies=no_proxy, timeout=timeout)
         r2.raise_for_status()
         j2 = r2.json() or {}
@@ -67,6 +67,8 @@ def fetch_daily_klines_eastmoney(symbol: str, limit: int = 250, timeout: int = 1
             o, c, h, l, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5])
             chg = round((c / prev_c - 1) * 100, 2) if prev_c and prev_c > 0 else 0.0
             amp = round((h - l) / max(prev_c or l, 0.01) * 100, 2)
+            turn_pct = float(row[7]) if len(row) > 7 and row[7] not in ("", None) else 0.0
+            real_amt = round(float(row[8]) * 10000.0, 2) if len(row) > 8 and row[8] not in ("", None) else round(v * c * 100.0, 0)
             bars.append({
                 "date": str(row[0])[:10],
                 "open": o,
@@ -74,11 +76,11 @@ def fetch_daily_klines_eastmoney(symbol: str, limit: int = 250, timeout: int = 1
                 "high": h,
                 "low": l,
                 "volume": v,
-                "amount": round(v * c * 100.0, 0),
+                "amount": real_amt,
                 "amplitude_pct": amp,
                 "change_pct": chg,
                 "change_amt": round(c - (prev_c or o), 2),
-                "turnover_pct": 0.0,
+                "turnover_pct": turn_pct,
             })
             prev_c = c
         if bars:
@@ -87,7 +89,7 @@ def fetch_daily_klines_eastmoney(symbol: str, limit: int = 250, timeout: int = 1
                 "symbol": sym,
                 "name": "",
                 "bars": bars,
-                "source": "腾讯A股日线(前复权·只读)",
+                "source": "腾讯前复权日线(真实成交额/换手·只读)",
                 "fetched_at": now_iso(),
                 "error": None,
             }

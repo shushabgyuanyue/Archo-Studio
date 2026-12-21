@@ -153,12 +153,27 @@ def analyze_5m_structure(bars_5m: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     total_vol = sum(b.get("volume") or 0 for b in bars_5m)
     total_amt = sum(b.get("amount") or 0 for b in bars_5m)
-    # Use typical price weighted by volume as reliable VWAP proxy
-    vwap = round(
-        sum(((b["high"] + b["low"] + b["close"]) / 3.0) * max(b.get("volume") or 1.0, 1.0) for b in bars_5m)
-        / max(total_vol, 1.0),
-        2,
-    )
+    # True VWAP = cumulative amount / cumulative shares (volume in hands * 100); fallback to typical price only if amount missing
+    if total_amt > 0 and total_vol > 0:
+        vwap_raw = total_amt / (total_vol * 100.0)
+        lo_all = min(b["low"] for b in bars_5m)
+        hi_all = max(b["high"] for b in bars_5m)
+        # Guard against unit mismatch if external source gave shares instead of hands
+        if lo_all * 0.9 <= vwap_raw <= hi_all * 1.1:
+            vwap = round(vwap_raw, 2)
+        else:
+            vwap = round(
+                sum(((b["high"] + b["low"] + b["close"]) / 3.0) * max(b.get("volume") or 1.0, 1.0) for b in bars_5m)
+                / max(total_vol, 1.0),
+                2,
+            )
+    else:
+        vwap = round(
+            sum(((b["high"] + b["low"] + b["close"]) / 3.0) * max(b.get("volume") or 1.0, 1.0) for b in bars_5m)
+            / max(total_vol, 1.0),
+            2,
+        )
+    first_15m_amt_yi = round(sum(b.get("amount") or 0 for b in bars_5m[:3]) / 1e8, 3) if len(bars_5m) >= 3 else None
     latest = bars_5m[-1]
     hi = max(b["high"] for b in bars_5m)
     lo = min(b["low"] for b in bars_5m)
@@ -187,6 +202,7 @@ def analyze_5m_structure(bars_5m: List[Dict[str, Any]]) -> Dict[str, Any]:
         "status": "已获取",
         "as_of": latest["time"],
         "vwap_proxy": vwap,
+        "first_15m_amount_yi": first_15m_amt_yi,
         "above_vwap": above_vwap,
         "intraday_high": hi,
         "intraday_low": lo,

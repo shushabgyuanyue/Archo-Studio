@@ -451,9 +451,9 @@ def start_screening_run(
             raw_copy = {k: v for k, v in row.items() if k != "bars"}
             cand = _normalize_candidate_record(ev, raw_copy)
             if cand["decision"] == "入选" and cand.get("bars"):
-                # Load full 250-day bars from local SQLite for focus stocks so MA60/MA120 & 6-month chart structure are complete
+                # Load full 260-day bars from local SQLite for focus stocks so MA60/MA120 & 6-month chart structure are complete
                 if len(cand["bars"]) < 150:
-                    full_bars = load_bars_for_symbol_readonly(cand["symbol"], limit=250, data_dir=data_dir)
+                    full_bars = load_bars_for_symbol_readonly(cand["symbol"], limit=260, data_dir=data_dir)
                     if full_bars and len(full_bars) > len(cand["bars"]):
                         cand["bars"] = full_bars
                 enriched = build_focus_annotations_and_watch_lines(cand["symbol"], cand["bars"], cand.get("metrics"))

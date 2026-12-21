@@ -205,7 +205,7 @@ def get_store_stats_readonly(data_dir: Optional[Path] = None) -> Dict[str, Any]:
         conn.close()
 
 
-def load_bars_for_symbol_readonly(symbol: str, limit: int = 250, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
+def load_bars_for_symbol_readonly(symbol: str, limit: int = 260, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
     db_path = (data_dir if data_dir is not None else get_data_dir()) / "market" / "daily_klines.sqlite"
     if not db_path.exists():
         return []
@@ -301,7 +301,13 @@ def screen_local_universe(
                 continue
             lu_thresh = lu_chinext if eligible_meta[sym]["market"] == "chinext" else lu_main
             window = bars[-lookback:]
-            has_lu = any(b["change_pct"] >= lu_thresh for b in window)
+            from .strategy_engine import is_limit_up_bar
+            has_lu = False
+            for idx, b in enumerate(window):
+                prev_c = window[idx - 1]["close"] if idx > 0 else None
+                if is_limit_up_bar(sym, eligible_meta[sym]["name"], b, prev_close=prev_c, min_lu_pct_fallback=lu_thresh):
+                    has_lu = True
+                    break
             if not has_lu:
                 continue
             candidates.append({
@@ -369,19 +375,26 @@ def compare_local_vs_iwencai(
 
 def sync_active_a_share_universe(
     target_count: int = 1000,
-    bars_limit: int = 250,
-    workers: int = 16,
+    bars_limit: int = 260,
+    workers: int = 8,
+    force_refresh: bool = False,
     data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Sync real active A-share stocks (Main/ChiNext, non-ST, sorted by daily amount) into local SQLite DB.
-    Uses Sina public A-share list as primary and Eastmoney clist as fallback; skips symbols already up to date.
+    Uses Sina public A-share list + Tencent newfqkline (exact amount in 万元 + exact turnover_pct) with pooled keep-alive HTTP.
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
     import requests
-    from .ths_screener import fetch_daily_klines_eastmoney
+    from requests.adapters import HTTPAdapter
 
     no_proxy = {"http": None, "https": None}
-    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn/"}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": "https://finance.sina.com.cn/"}
+    session = requests.Session()
+    session.proxies = no_proxy
+    adapter = HTTPAdapter(pool_connections=max(workers, 10), pool_maxsize=max(workers, 10))
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+
     stocks_meta: List[Dict[str, Any]] = []
     seen: set = set()
     page_size = 100
@@ -392,11 +405,10 @@ def sync_active_a_share_universe(
         if len(stocks_meta) >= target_count:
             break
         try:
-            r = requests.get(
+            r = session.get(
                 "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData",
                 params={"page": str(pn), "num": str(page_size), "sort": "amount", "asc": "0", "node": "hs_a"},
                 headers=headers,
-                proxies=no_proxy,
                 timeout=8,
             )
             r.raise_for_status()
@@ -418,7 +430,7 @@ def sync_active_a_share_universe(
             if len(stocks_meta) >= target_count:
                 break
             try:
-                r = requests.get(
+                r = session.get(
                     "https://push2.eastmoney.com/api/qt/clist/get",
                     params={
                         "pn": str(pn),
@@ -431,9 +443,8 @@ def sync_active_a_share_universe(
                         "fs": "m:0+t:6,m:0+t:80,m:1+t:2",
                         "fields": "f12,f14,f2,f3,f6,f8",
                     },
-                    headers={"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"},
-                    proxies=no_proxy,
-                    timeout=10,
+                    headers={"User-Agent": headers["User-Agent"], "Referer": "https://quote.eastmoney.com/"},
+                    timeout=6,
                 )
                 r.raise_for_status()
                 diff = ((r.json() or {}).get("data") or {}).get("diff") or []
@@ -450,19 +461,19 @@ def sync_active_a_share_universe(
     if not stocks_meta:
         return {"ok": False, "error": "未能从公开行情列表获取活跃 A 股清单", "synced": 0}
 
-    # Incremental check: skip symbols that already have >= 200 bars and latest date == today's max date in DB
+    # Incremental check: skip symbols that already have >= 200 bars, latest date == max_dt, AND real turnover_pct > 0
     existing_fresh: set = set()
     db_path = get_kline_db_path(data_dir)
-    if db_path.exists():
+    if not force_refresh and db_path.exists():
         conn = sqlite3.connect(str(db_path))
         try:
             max_dt = conn.execute("SELECT MAX(trade_date) FROM daily_bars").fetchone()[0]
             if max_dt:
                 rows_ex = conn.execute(
-                    "SELECT symbol, COUNT(*), MAX(trade_date) FROM daily_bars GROUP BY symbol"
+                    "SELECT symbol, COUNT(*), MAX(trade_date), MAX(turnover_pct) FROM daily_bars GROUP BY symbol"
                 ).fetchall()
-                for s, cnt, mdt in rows_ex:
-                    if cnt >= min(bars_limit - 30, 180) and mdt == max_dt:
+                for s, cnt, mdt, max_turn in rows_ex:
+                    if cnt >= min(bars_limit - 30, 180) and mdt == max_dt and (max_turn or 0) > 0:
                         existing_fresh.add(s)
         finally:
             conn.close()
@@ -472,9 +483,9 @@ def sync_active_a_share_universe(
     def _fetch_one(st: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         sym = st["symbol"]
         tx_sym = f"sh{sym}" if sym.startswith(("6", "9")) else f"sz{sym}"
-        tx_url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tx_sym},day,,,{bars_limit},qfq"
+        tx_url = f"https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param={tx_sym},day,,,{bars_limit},qfq"
         try:
-            r2 = requests.get(tx_url, headers={"User-Agent": headers["User-Agent"]}, proxies=no_proxy, timeout=5)
+            r2 = session.get(tx_url, headers={"User-Agent": headers["User-Agent"]}, timeout=6)
             r2.raise_for_status()
             node = ((r2.json() or {}).get("data") or {}).get(tx_sym) or {}
             raw_days = node.get("qfqday") or node.get("day") or []
@@ -486,6 +497,8 @@ def sync_active_a_share_universe(
                 o, c, h, l, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5])
                 chg = round((c / prev_c - 1) * 100, 2) if prev_c and prev_c > 0 else 0.0
                 amp = round((h - l) / max(prev_c or l, 0.01) * 100, 2)
+                turn_pct = float(row[7]) if len(row) > 7 and row[7] not in ("", None) else 0.0
+                real_amt = round(float(row[8]) * 10000.0, 2) if len(row) > 8 and row[8] not in ("", None) else round(v * c * 100.0, 0)
                 bars.append({
                     "date": str(row[0])[:10],
                     "open": o,
@@ -493,10 +506,10 @@ def sync_active_a_share_universe(
                     "high": h,
                     "low": l,
                     "volume": v,
-                    "amount": round(v * c * 100.0, 0),
+                    "amount": real_amt,
                     "amplitude_pct": amp,
                     "change_pct": chg,
-                    "turnover_pct": 0.0,
+                    "turnover_pct": turn_pct,
                 })
                 prev_c = c
             if bars:
@@ -513,6 +526,7 @@ def sync_active_a_share_universe(
                 item = f.result()
                 if item:
                     fetched.append(item)
+    session.close()
 
     res = bulk_upsert_stocks(fetched, data_dir=data_dir) if fetched else {"stocks": 0, "bars_inserted": 0, "rejected": 0}
     stats = get_store_stats_readonly(data_dir=data_dir)
