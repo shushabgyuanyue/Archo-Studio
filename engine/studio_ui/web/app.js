@@ -128,9 +128,8 @@
       focusItems.forEach((c) => {
         const tr = c.triage || null;
         const isDropped = tr && tr.triage_code === "dropped";
-        const chip = tr
-          ? `<span class="triage-chip ${tr.triage_code}">${tr.triage_status}</span>`
-          : "";
+        const shortTag = tr ? (tr.triage_code === "kept" ? "保留" : tr.triage_code === "dropped" ? "挂掉" : "待核") : "";
+        const chip = shortTag ? `<span class="triage-chip ${tr.triage_code}" style="margin-left:0;margin-right:4px;">${shortTag}</span>` : "";
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "") + (isDropped ? " is-dropped" : "");
@@ -139,11 +138,10 @@
             <span class="stock-row-left">
               <span class="stock-row-name">${c.name}</span>
               <span class="stock-row-code">${c.symbol}</span>
-              ${chip}
             </span>
             <span class="stock-row-pct ${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</span>
           </div>
-          <div class="stock-row-reason">${(tr && tr.reason) || c.short_reason || ""}</div>
+          <div class="stock-row-reason">${chip}${(tr && tr.reason) || c.short_reason || ""}</div>
         `;
         btn.addEventListener("click", () => {
           state.selectedSymbol = c.symbol;
@@ -221,11 +219,38 @@
     }
 
     emptyEl.classList.add("hidden");
+    const defaultVis = Math.min(allBars.length, 135);
     const z = state.zoomBySymbol[cand.symbol];
-    const visCount = z ? Math.max(10, Math.min(allBars.length, z.count)) : allBars.length;
+    const visCount = z ? Math.max(15, Math.min(allBars.length, z.count)) : defaultVis;
     const sliced = allBars.slice(allBars.length - visCount);
 
+    // Update top MA legend bar
+    const maVal = (n) => {
+      if (allBars.length < n) return "--";
+      let s = 0;
+      for (let i = allBars.length - n; i < allBars.length; i++) s += allBars[i].close;
+      return (s / n).toFixed(2);
+    };
+    const lastB = allBars[allBars.length - 1];
+    const amtStr = lastB.amount ? `${(lastB.amount / 1e8).toFixed(2)}亿` : "未获取";
+    const turnVal =
+      cand.triage && cand.triage.quote && Number(cand.triage.quote.turnover_pct) > 0
+        ? Number(cand.triage.quote.turnover_pct)
+        : Number(lastB.turnover_pct) > 0
+        ? Number(lastB.turnover_pct)
+        : null;
+    $("maLegendRow").innerHTML = `
+      <span style="color:#d97706">MA5: ${maVal(5)}</span>
+      <span style="color:#2563eb">MA10: ${maVal(10)}</span>
+      <span style="color:#c026d3">MA20: ${maVal(20)}</span>
+      <span style="color:#0d9488">MA60: ${maVal(60)}</span>
+      <span style="color:#dc2626">MA120: ${maVal(120)}</span>
+      <span style="color:#6e6e73">成交额: ${amtStr}</span>
+      <span style="color:#6e6e73">换手: ${turnVal !== null ? turnVal.toFixed(2) + "%" : "未获取"}</span>
+    `;
+
     ArchoChart.draw(canvas, {
+      allBars,
       bars: sliced,
       annotations: cand.annotations || [],
       period: "daily",
@@ -328,7 +353,7 @@
     $("whyBodyText").textContent = cand.why_included || cand.exclude_reason || cand.short_reason || "--";
 
     const m5El = $("m5SummaryText");
-    if (cand.m5_analysis && cand.m5_analysis.summary) {
+    if (cand.m5_analysis && cand.m5_analysis.available && cand.m5_analysis.summary) {
       m5El.classList.remove("hidden");
       m5El.textContent = `5分钟维度：${cand.m5_analysis.summary}`;
     } else {
@@ -412,6 +437,7 @@
       renderFailedBanner();
       renderWatchlist();
       renderDetail();
+      if (state.view === "view-triage") renderTriageConsole();
     } catch (err) {
       console.error("Read-only run fetch failed:", err);
     }
@@ -525,16 +551,85 @@
     $("sidebarBackdrop").classList.add("hidden");
   }
 
+  function renderTriageConsole() {
+    const run = state.run;
+    const triage = run && run.preopen_triage;
+    const emptyEl = $("triageEmptyState");
+    const wrapEl = $("triageTableWrap");
+    const pillsEl = $("triageSummaryPills");
+    const tbody = $("triageTableBody");
+
+    if (!triage) {
+      emptyEl.classList.remove("hidden");
+      wrapEl.classList.add("hidden");
+      pillsEl.innerHTML = "";
+      return;
+    }
+    emptyEl.classList.add("hidden");
+    wrapEl.classList.remove("hidden");
+    $("triageConsoleSub").textContent = `评估时间：${triage.evaluated_at || "--"} · 重点池 ${triage.total_focus} 只（保留 ${triage.kept_count} · 挂掉 ${triage.dropped_count} · 待核实 ${triage.unverified_count}）`;
+    pillsEl.innerHTML = `
+      <span class="status-pill st-ok">保留作战 ${triage.kept_count}</span>
+      <span class="status-pill st-fail">直接挂掉 ${triage.dropped_count}</span>
+      <span class="status-pill st-wait">待核实 ${triage.unverified_count}</span>
+    `;
+
+    const allRows = [...(triage.kept || []), ...(triage.unverified || []), ...(triage.dropped || [])];
+    tbody.innerHTML = "";
+    allRows.forEach((it) => {
+      const q = it.quote || {};
+      const bc = it.battle_card || {};
+      const tr = document.createElement("tr");
+      if (it.triage_code === "dropped") tr.className = "row-dropped";
+      tr.innerHTML = `
+        <td><strong>${it.name}</strong> <span class="muted-text">${it.symbol}</span></td>
+        <td><span class="triage-chip ${it.triage_code}" style="margin:0;">${it.triage_status}</span></td>
+        <td>${q.prev_close ? Number(q.prev_close).toFixed(2) : "--"}</td>
+        <td>${q.open_price ? Number(q.open_price).toFixed(2) : "未获取"} <span class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</span></td>
+        <td>${bc.breakout_alert_price ? Number(bc.breakout_alert_price).toFixed(2) : "--"}</td>
+        <td>${bc.stop_alert_price ? Number(bc.stop_alert_price).toFixed(2) : "--"}</td>
+        <td>${bc.target_15m_amount_yi ? bc.target_15m_amount_yi + "亿" : "--"}</td>
+        <td class="reason-cell">${it.reason || ""}</td>
+        <td>
+          <button type="button" class="btn btn-subtle btn-xs" data-jump="${it.symbol}">看图</button>
+          <button type="button" class="btn btn-subtle btn-xs" data-copy="${bc.alert_copy_text || ""}">复制预警</button>
+        </td>
+      `;
+      tr.querySelector("[data-jump]").addEventListener("click", () => {
+        state.selectedSymbol = it.symbol;
+        document.querySelector('[data-view="view-workbench"]').click();
+      });
+      const cpBtn = tr.querySelector("[data-copy]");
+      cpBtn.addEventListener("click", () => {
+        if (navigator.clipboard && bc.alert_copy_text) {
+          navigator.clipboard.writeText(bc.alert_copy_text);
+          cpBtn.textContent = "已复制";
+          setTimeout(() => { cpBtn.textContent = "复制预警"; }, 1200);
+        }
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
   function bindEvents() {
     document.querySelectorAll(".side-nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.view = btn.dataset.view;
         document.querySelectorAll(".side-nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
         document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === state.view));
-        $("sidebarWatchlist").classList.toggle("hidden", state.view !== "view-workbench");
-        $("pageTitle").textContent = state.view === "view-workbench" ? "策略工作台" : "盈亏与日志";
+        const isWb = state.view === "view-workbench";
+        const isPnl = state.view === "view-pnl";
+        $("sidebarWatchlist").classList.toggle("hidden", !isWb);
+        $("runSelect").classList.toggle("hidden", isPnl);
+        $("sourceBadge").classList.toggle("hidden", isPnl || !state.run);
+        $("strategyBadge").classList.toggle("hidden", isPnl);
+        $("dataAsOfText").classList.toggle("hidden", isPnl);
+        $("runStatusPill").classList.toggle("hidden", isPnl);
+        $("btnRefreshRun").classList.toggle("hidden", isPnl);
+        $("pageTitle").textContent = isWb ? "策略工作台" : state.view === "view-triage" ? "开盘15分检测" : "盈亏与日志";
         closeDrawers();
-        if (state.view === "view-pnl") loadPnlReadonly();
+        if (isPnl) loadPnlReadonly();
+        else if (state.view === "view-triage") renderTriageConsole();
         else setTimeout(() => { const c = findActiveCandidate(); if (c) drawChartForCandidate(c); }, 30);
       });
     });

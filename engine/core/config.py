@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -59,6 +60,11 @@ def _resolve_studio_dir(raw: Optional[str], fallback: Path) -> Path:
 
 
 def get_data_dir(cfg: Optional[Dict[str, Any]] = None) -> Path:
+    env_dir = os.environ.get("ARCHO_DATA_DIR")
+    if env_dir:
+        p = Path(env_dir)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
     cfg = cfg or load_config()
     p = _resolve_studio_dir(cfg.get("studio", {}).get("data_dir"), STUDIO_ROOT / "data")
     p.mkdir(parents=True, exist_ok=True)

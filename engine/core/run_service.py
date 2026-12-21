@@ -33,7 +33,11 @@ from .focus_enrichment import (
     fetch_5m_klines_eastmoney,
     save_watch_lines_for_symbol,
 )
-from .local_kline_store import compare_local_vs_iwencai, screen_local_universe
+from .local_kline_store import (
+    compare_local_vs_iwencai,
+    load_bars_for_symbol_readonly,
+    screen_local_universe,
+)
 from .preopen_triage import evaluate_preopen_triage, fetch_dual_source_quotes
 from .strategy_engine import evaluate_stage2_stock
 from .ths_screener import (
@@ -447,10 +451,17 @@ def start_screening_run(
             raw_copy = {k: v for k, v in row.items() if k != "bars"}
             cand = _normalize_candidate_record(ev, raw_copy)
             if cand["decision"] == "入选" and cand.get("bars"):
+                # Load full 250-day bars from local SQLite for focus stocks so MA60/MA120 & 6-month chart structure are complete
+                if len(cand["bars"]) < 150:
+                    full_bars = load_bars_for_symbol_readonly(cand["symbol"], limit=250, data_dir=data_dir)
+                    if full_bars and len(full_bars) > len(cand["bars"]):
+                        cand["bars"] = full_bars
                 enriched = build_focus_annotations_and_watch_lines(cand["symbol"], cand["bars"], cand.get("metrics"))
                 cand["annotations"] = enriched["annotations"]
                 cand["watch_lines"] = enriched["watch_lines"]
                 cand["drift"] = enriched["drift"]
+                if enriched.get("tech_reason"):
+                    cand["why_included"] = enriched["tech_reason"] + " " + (cand.get("why_included") or "")
                 if enrich_focus_5m:
                     m5_res = fetch_5m(cand["symbol"])
                     m5_bars = m5_res.get("bars") or [] if m5_res and m5_res.get("ok") else []
@@ -805,6 +816,8 @@ def run_preopen_triage_for_run(
     focus_syms = [c["symbol"] for c in (run.get("candidates") or []) if c.get("decision") == "入选"]
     if not focus_syms:
         return {"ok": False, "error": f"运行 {target_id} 无入选重点标的，无需竞价筛查"}
+    if run.get("is_demo") and quote_fetcher is None:
+        return {"ok": False, "error": f"运行 {target_id} 为演示样本，严禁混用实盘实时竞价行情；请先用真实初筛池运行筛选。"}
 
     fetcher = quote_fetcher or fetch_dual_source_quotes
     quotes = fetcher(focus_syms)

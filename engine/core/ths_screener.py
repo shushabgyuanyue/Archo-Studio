@@ -30,8 +30,8 @@ def _market_secid(symbol: str) -> str:
     return f"0.{sym}"
 
 
-def fetch_daily_klines_eastmoney(symbol: str, limit: int = 40, timeout: int = 10) -> Dict[str, Any]:
-    """Fetch read-only daily OHLCV K-lines from public Eastmoney endpoint."""
+def fetch_daily_klines_eastmoney(symbol: str, limit: int = 250, timeout: int = 10) -> Dict[str, Any]:
+    """Fetch read-only pre-adjusted daily OHLCV K-lines (direct connect, bypassing proxy; Tencent fallback)."""
     sym = _normalize_symbol(symbol)
     secid = _market_secid(sym)
     url = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
@@ -48,13 +48,60 @@ def fetch_daily_klines_eastmoney(symbol: str, limit: int = 40, timeout: int = 10
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
         "Referer": "https://quote.eastmoney.com/",
     }
+    no_proxy = {"http": None, "https": None}
+
+    # Primary: Tencent pre-adjusted daily K-line (fast, stable, no rate-limit drops)
     try:
-        resp = requests.get(url, params=params, headers=headers, timeout=timeout)
+        tx_sym = f"sh{sym}" if sym.startswith(("6", "9")) else f"sz{sym}"
+        tx_url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tx_sym},day,,,{limit},qfq"
+        r2 = requests.get(tx_url, headers=headers, proxies=no_proxy, timeout=timeout)
+        r2.raise_for_status()
+        j2 = r2.json() or {}
+        node = ((j2.get("data") or {}).get(tx_sym) or {})
+        raw_days = node.get("qfqday") or node.get("day") or []
+        bars: List[Dict[str, Any]] = []
+        prev_c = None
+        for row in raw_days:
+            if len(row) < 6:
+                continue
+            o, c, h, l, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5])
+            chg = round((c / prev_c - 1) * 100, 2) if prev_c and prev_c > 0 else 0.0
+            amp = round((h - l) / max(prev_c or l, 0.01) * 100, 2)
+            bars.append({
+                "date": str(row[0])[:10],
+                "open": o,
+                "close": c,
+                "high": h,
+                "low": l,
+                "volume": v,
+                "amount": round(v * c * 100.0, 0),
+                "amplitude_pct": amp,
+                "change_pct": chg,
+                "change_amt": round(c - (prev_c or o), 2),
+                "turnover_pct": 0.0,
+            })
+            prev_c = c
+        if bars:
+            return {
+                "ok": True,
+                "symbol": sym,
+                "name": "",
+                "bars": bars,
+                "source": "腾讯A股日线(前复权·只读)",
+                "fetched_at": now_iso(),
+                "error": None,
+            }
+    except Exception:
+        pass
+
+    # Fallback: Eastmoney pre-adjusted daily K-line
+    try:
+        resp = requests.get(url, params=params, headers=headers, proxies=no_proxy, timeout=timeout)
         resp.raise_for_status()
         payload = resp.json()
         data = (payload or {}).get("data") or {}
         klines_raw = data.get("klines") or []
-        bars: List[Dict[str, Any]] = []
+        bars = []
         for row in klines_raw:
             parts = row.split(",")
             if len(parts) < 11:
@@ -72,15 +119,16 @@ def fetch_daily_klines_eastmoney(symbol: str, limit: int = 40, timeout: int = 10
                 "change_amt": float(parts[9]),
                 "turnover_pct": float(parts[10]),
             })
-        return {
-            "ok": bool(bars),
-            "symbol": sym,
-            "name": data.get("name") or "",
-            "bars": bars,
-            "source": "公开A股日线(只读)",
-            "fetched_at": now_iso(),
-            "error": None if bars else "未获取到日线K线数据",
-        }
+        if bars:
+            return {
+                "ok": True,
+                "symbol": sym,
+                "name": data.get("name") or "",
+                "bars": bars,
+                "source": "公开A股日线(前复权·只读)",
+                "fetched_at": now_iso(),
+                "error": None,
+            }
     except Exception as exc:
         return {
             "ok": False,
@@ -91,6 +139,15 @@ def fetch_daily_klines_eastmoney(symbol: str, limit: int = 40, timeout: int = 10
             "fetched_at": now_iso(),
             "error": f"日线获取失败: {exc}",
         }
+    return {
+        "ok": False,
+        "symbol": sym,
+        "name": "",
+        "bars": [],
+        "source": "公开A股日线(只读)",
+        "fetched_at": now_iso(),
+        "error": "未获取到日线K线数据",
+    }
 
 
 def _extract_stocks_from_iwencai_json(obj: Any) -> List[Dict[str, Any]]:

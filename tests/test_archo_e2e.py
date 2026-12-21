@@ -90,7 +90,10 @@ def test_ab_compare_and_whatif():
     assert any(x["symbol"] == "002460" for x in wi["exited"])
 
 
-def test_pnl_missing_fields_stay_blank_and_http_server():
+def test_pnl_missing_fields_stay_blank_and_http_server(tmp_path: Path, monkeypatch):
+    import core.pnl_log as pnl_mod
+    monkeypatch.setattr(pnl_mod, "get_data_dir", lambda: tmp_path)
+
     rec = add_pnl_record(period="2026-12-18", return_pct="+2.30%", win_loss_ratio=None, note="测试缺项留空")
     assert rec["return_pct"] == "+2.30%"
     assert rec["win_loss_ratio"] is None

@@ -71,6 +71,8 @@ const ArchoChart = (() => {
     }
 
     const bars = options.bars || [];
+    const allBars = options.allBars && options.allBars.length >= bars.length ? options.allBars : bars;
+    const offset = allBars.length - bars.length;
     const annotations = options.annotations || [];
     if (!bars.length) return;
 
@@ -216,7 +218,7 @@ const ArchoChart = (() => {
       ctx.fillRect(cx - cw / 2, volTop + volH - ah, cw, Math.max(1, ah));
     });
 
-    // MA5 / MA10 / MA20 / MA60 / MA120
+    // MA5 / MA10 / MA20 / MA60 / MA120 (computed on full 250-bar history so MA120 is continuous from left edge)
     const maSpecs = [
       [5, "#d97706", 1.1],
       [10, "#2563eb", 1.1],
@@ -225,7 +227,8 @@ const ArchoChart = (() => {
       [120, "#dc2626", 1.4],
     ];
     for (const [n, col, lw] of maSpecs) {
-      const series = calcSMA(bars, n, (b) => b.close);
+      const fullSeries = calcSMA(allBars, n, (b) => b.close);
+      const series = fullSeries.slice(offset);
       ctx.strokeStyle = col;
       ctx.lineWidth = lw;
       ctx.beginPath();

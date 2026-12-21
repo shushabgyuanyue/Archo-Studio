@@ -23,6 +23,10 @@
             <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 10h18M9 10v10"/></svg>
             <span>策略工作台</span>
           </button>
+          <button type="button" class="side-nav-btn" data-view="view-triage">
+            <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>开盘15分检测</span>
+          </button>
           <button type="button" class="side-nav-btn" data-view="view-pnl">
             <svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
             <span>盈亏与日志</span>
@@ -133,6 +137,8 @@
               </div>
             </div>
 
+            <div id="maLegendRow" class="ma-legend-row"></div>
+
             <div class="chart-stage" id="chartStage">
               <canvas id="mainChartCanvas"></canvas>
               <div id="chartEmptyState" class="chart-empty hidden">
@@ -207,6 +213,43 @@
               </section>
             </div>
           </aside>
+        </div>
+      </section>
+
+      <!-- 视图 2：开盘前 15 分钟检测台（09:15-09:30 竞价列表对比，不合适直接挂掉） -->
+      <section id="view-triage" class="view-pane">
+        <div class="triage-console-wrap">
+          <div class="triage-console-head">
+            <div>
+              <h2 style="margin:0;font-size:17px;">开盘前 15 分钟竞价检测台（09:15–09:30）</h2>
+              <span id="triageConsoleSub" class="muted-text">对重点池逐只核对竞价/开盘承接，低开破位或一字顶死直接挂掉</span>
+            </div>
+            <div id="triageSummaryPills" class="triage-pills"></div>
+          </div>
+
+          <div id="triageEmptyState" class="empty-run-state hidden">
+            <h2>本次运行尚未执行开盘前 15 分钟检测</h2>
+            <p>请在桌面 Agent 说「跑开盘 15 分钟竞价检测」（或执行 <code>archo.py run triage</code>），完成后此处自动展示保留作战与直接挂掉清单。</p>
+          </div>
+
+          <div id="triageTableWrap" class="triage-table-wrap hidden">
+            <table class="triage-table">
+              <thead>
+                <tr>
+                  <th>标的</th>
+                  <th>判定</th>
+                  <th>昨收</th>
+                  <th>竞价 / 开盘</th>
+                  <th>突破预警价</th>
+                  <th>破位防守价</th>
+                  <th>前15分达标额</th>
+                  <th>判定理由</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="triageTableBody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 

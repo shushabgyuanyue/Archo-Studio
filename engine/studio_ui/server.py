@@ -70,6 +70,10 @@ class ArchoHandler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         try:
+            if path == "/favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+                return
             if path in ("/", "/index.html"):
                 self._send_file(WEB_DIR / "index.html")
                 return

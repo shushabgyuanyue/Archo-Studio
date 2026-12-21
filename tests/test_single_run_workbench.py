@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -197,7 +198,7 @@ def test_readonly_api_does_not_fetch_network_or_write_files(tmp_path: Path):
     assert before_snapshot == after_snapshot
 
 
-def test_mcp_stdio_single_run_roundtrip():
+def test_mcp_stdio_single_run_roundtrip(tmp_path):
     """Acceptance 1: Complete single-run chain via real MCP stdio JSON-RPC."""
     reqs = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
@@ -219,12 +220,15 @@ def test_mcp_stdio_single_run_roundtrip():
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_run_result", "arguments": {}}},
         {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "archo://runs/latest"}},
     ]
+    env = dict(os.environ)
+    env["ARCHO_DATA_DIR"] = str(tmp_path)
     proc = subprocess.Popen(
         [sys.executable, str(ROOT / "engine" / "mcp_server.py")],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        env=env,
     )
     out, err = proc.communicate("\n".join(json.dumps(r) for r in reqs) + "\n", timeout=20)
     assert proc.returncode == 0, err

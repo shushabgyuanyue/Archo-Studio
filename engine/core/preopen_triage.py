@@ -38,7 +38,7 @@ def fetch_quotes_tencent(symbols: List[str], timeout: int = 6) -> Dict[str, Dict
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     out: Dict[str, Dict[str, Any]] = {}
     try:
-        resp = requests.get(url, headers=headers, timeout=timeout)
+        resp = requests.get(url, headers=headers, proxies={"http": None, "https": None}, timeout=timeout)
         resp.raise_for_status()
         resp.encoding = "gbk"
         for line in resp.text.splitlines():
@@ -97,7 +97,7 @@ def fetch_quote_eastmoney(symbol: str, timeout: int = 6) -> Optional[Dict[str, A
     }
     headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
     try:
-        r = requests.get(url, params=params, headers=headers, timeout=timeout)
+        r = requests.get(url, params=params, headers=headers, proxies={"http": None, "https": None}, timeout=timeout)
         r.raise_for_status()
         d = (r.json() or {}).get("data") or {}
         if not d:

@@ -38,22 +38,7 @@ def _clean_optional(val: Optional[str]) -> Optional[str]:
 def load_pnl_records() -> List[Dict[str, Any]]:
     f = _pnl_file()
     if not f.exists():
-        # Seed one clearly tagged demo record so the panel isn't bare on first launch
-        seed = [
-            {
-                "id": "pnl_demo_01",
-                "period": "2026-12-14 ~ 2026-12-18",
-                "return_pct": "+4.82%",
-                "win_loss_ratio": "2.15",
-                "screenshot_name": None,
-                "screenshot_url": None,
-                "note": "演示记录 · 仅保留截图中明确可见的收益与盈亏比，缺项留空不推算",
-                "is_demo": True,
-                "updated_at": now_iso(),
-            }
-        ]
-        f.write_text(json.dumps(seed, ensure_ascii=False, indent=2), encoding="utf-8")
-        return seed
+        return []
     return json.loads(f.read_text(encoding="utf-8"))
 
 
@@ -120,26 +105,7 @@ def update_pnl_record(
 def load_operation_logs() -> List[Dict[str, Any]]:
     f = _log_file()
     if not f.exists():
-        seed = [
-            {
-                "id": "log_demo_02",
-                "timestamp": "2026-12-18 15:18:00",
-                "symbol": "002460",
-                "title": "收盘复盘 · 赣锋锂业按不做条件放弃",
-                "text": "早盘 09:37 赣锋锂业脉冲冲高到 +7.21% 触发复看，但核对板块无前排助攻且 09:42 回落跌破分时均价线，按预演的不做条件没有追高。收盘回看避免了冲高回落套牢。",
-                "is_demo": True,
-            },
-            {
-                "id": "log_demo_01",
-                "timestamp": "2026-12-18 09:45:00",
-                "symbol": "002261",
-                "title": "早盘观察 · 拓维信息命中重点并达成交证据",
-                "text": "09:39 拓维信息涨幅突破 +7.48% 并站稳近5日箱体上沿，前9分钟成交额已达昨日 44%，算力板块有2只前排封板助攻。符合策略 A v1.0 复看条件，记录人工观察。",
-                "is_demo": True,
-            },
-        ]
-        f.write_text(json.dumps(seed, ensure_ascii=False, indent=2), encoding="utf-8")
-        return seed
+        return []
     return json.loads(f.read_text(encoding="utf-8"))
 
 

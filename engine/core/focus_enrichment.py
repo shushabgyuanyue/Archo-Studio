@@ -44,12 +44,62 @@ def fetch_5m_klines_eastmoney(symbol: str, limit: int = 48, timeout: int = 8) ->
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
         "Referer": "https://quote.eastmoney.com/",
     }
+    # Primary: Tencent read-only 5m K-line (ifzq.gtimg.cn)
     try:
-        resp = requests.get(url, params=params, headers=headers, timeout=timeout)
+        prefix = "sh" if sym.startswith(("6", "9")) else "sz"
+        tcode = f"{prefix}{sym}"
+        tr = requests.get(
+            "https://ifzq.gtimg.cn/appstock/app/kline/mkline",
+            params={"param": f"{tcode},m5,,{limit}"},
+            headers={"User-Agent": headers["User-Agent"]},
+            proxies={"http": None, "https": None},
+            timeout=timeout,
+        )
+        tr.raise_for_status()
+        rows = ((tr.json() or {}).get("data") or {}).get(tcode, {}).get("m5") or []
+        bars: List[Dict[str, Any]] = []
+        prev_c = None
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 6:
+                continue
+            ts_raw = str(row[0])
+            t_fmt = f"{ts_raw[:4]}-{ts_raw[4:6]}-{ts_raw[6:8]} {ts_raw[8:10]}:{ts_raw[10:12]}" if len(ts_raw) >= 12 else ts_raw
+            o, c, h, l, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5])
+            chg = round((c - prev_c) / prev_c * 100.0, 2) if (prev_c and prev_c > 0) else 0.0
+            amp = round((h - l) / prev_c * 100.0, 2) if (prev_c and prev_c > 0) else 0.0
+            prev_c = c
+            bars.append({
+                "time": t_fmt,
+                "open": o,
+                "close": c,
+                "high": h,
+                "low": l,
+                "volume": v,
+                "amount": round(v * c * 100.0, 2),
+                "amplitude_pct": amp,
+                "change_pct": chg,
+                "turnover_pct": 0.0,
+            })
+        if bars:
+            return {
+                "ok": True,
+                "symbol": sym,
+                "status": "ok",
+                "bars": bars,
+                "source": "腾讯公开5分钟K线(只读)",
+                "fetched_at": now_iso(),
+                "error": None,
+            }
+    except Exception:
+        pass
+
+    # Fallback: Eastmoney 5m K-line
+    try:
+        resp = requests.get(url, params=params, headers=headers, proxies={"http": None, "https": None}, timeout=timeout)
         resp.raise_for_status()
         data = (resp.json() or {}).get("data") or {}
         raw_rows = data.get("klines") or []
-        bars: List[Dict[str, Any]] = []
+        bars = []
         for row in raw_rows:
             p = row.split(",")
             if len(p) < 11:
@@ -152,9 +202,9 @@ def build_focus_annotations_and_watch_lines(
     bars: List[Dict[str, Any]],
     metrics: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Build 5-primitive technical annotations (zone/box/hline/range_arrow/vol_box) & watch lines for a focus stock."""
+    """Build China-Mobile-reference-grade 5-primitive technical annotations & structural reason for a focus stock."""
     if not bars or len(bars) < 10:
-        return {"annotations": [], "watch_lines": [], "drift": {"status": "未获取", "needs_redraw": False, "triggers": []}}
+        return {"annotations": [], "watch_lines": [], "drift": {"status": "未获取", "needs_redraw": False, "triggers": []}, "tech_reason": None}
 
     closes = [b["close"] for b in bars]
     latest = bars[-1]
@@ -162,12 +212,14 @@ def build_focus_annotations_and_watch_lines(
     ma60 = round(sum(closes[-60:]) / 60, 2) if len(closes) >= 60 else None
     ma120 = round(sum(closes[-120:]) / 120, 2) if len(closes) >= 120 else None
 
-    recent_box = bars[-min(12, len(bars)):]
+    # Use up to last 135 bars (~6 months) as the visual structural window (same as China Mobile reference)
+    vis = bars[-min(135, len(bars)):]
+    recent_box = vis[-min(14, len(vis)):]
     box_hi = round(max(b["high"] for b in recent_box), 2)
     box_lo = round(min(b["low"] for b in recent_box), 2)
 
-    hi_bar = max(bars, key=lambda b: b["high"])
-    lo_bar = min(bars, key=lambda b: b["low"])
+    hi_bar = max(vis, key=lambda b: b["high"])
+    lo_bar = min(vis, key=lambda b: b["low"])
     gain_pct = round((hi_bar["high"] / max(lo_bar["low"], 0.01) - 1) * 100, 1)
 
     m = metrics or {}
@@ -178,21 +230,22 @@ def build_focus_annotations_and_watch_lines(
 
     annotations: List[Dict[str, Any]] = []
 
-    # 1. 前高压力带 (zone)
-    if hi_bar["high"] > breakout_price * 1.015:
+    # 1. 前高强压/放量派发区 (zone)
+    if hi_bar["high"] >= breakout_price * 1.005:
+        z_low = round(hi_bar["high"] * 0.982, 2)
         annotations.append({
             "type": "zone",
             "tone": "danger",
             "start_date": hi_bar["date"],
             "end_date": latest["date"],
-            "price_low": round(hi_bar["high"] * 0.982, 2),
+            "price_low": z_low,
             "price_high": round(hi_bar["high"], 2),
             "guide_full": True,
             "label_x_ratio": 0.06,
-            "label": f"前高强压区：{hi_bar['high'] * 0.982:.2f}-{hi_bar['high']:.2f}",
+            "label": f"前高强压/派发区：{z_low:.2f}-{hi_bar['high']:.2f}",
         })
 
-    # 2. 短线收窄箱体 (box dashed)
+    # 2. 短线收窄箱体 (box dashed orange)
     annotations.append({
         "type": "box",
         "tone": "warn",
@@ -202,52 +255,73 @@ def build_focus_annotations_and_watch_lines(
         "price_high": breakout_price,
         "dashed": True,
         "label_x_ratio": 0.42,
-        "label_price": round(breakout_price * 1.008, 2),
+        "label_price": round(breakout_price * 1.01, 2),
         "label": f"短线箱体上沿：{breakout_price:.2f} (需放量突破)",
     })
 
-    # 3. 多空分水岭 / 涨停中位支撑 (hline teal)
+    # 3. 3个月主筹码中枢 (purple box, only when >= 80 bars exist)
+    hub_text = ""
+    if len(vis) >= 80:
+        mid_slice = vis[int(len(vis) * 0.25):int(len(vis) * 0.65)]
+        hub_hi = round(max(b["close"] for b in mid_slice), 2)
+        hub_lo = round(min(b["close"] for b in mid_slice), 2)
+        annotations.append({
+            "type": "box",
+            "tone": "purple",
+            "start_date": mid_slice[0]["date"],
+            "end_date": mid_slice[-1]["date"],
+            "price_low": hub_lo,
+            "price_high": hub_hi,
+            "dashed": False,
+            "label_x_ratio": 0.34,
+            "label_price": round((hub_hi + hub_lo) / 2, 2),
+            "label": f"主筹码中枢：{hub_lo:.2f}-{hub_hi:.2f}",
+        })
+        hub_text = f"前期主筹码中枢 {hub_lo:.2f}~{hub_hi:.2f}；"
+
+    # 4. 多空分水岭 (MA60 / 涨停中位)
     annotations.append({
         "type": "hline",
         "tone": "teal",
         "price": support_price,
-        "start_date": bars[max(0, len(bars) // 2)]["date"],
-        "label_x_ratio": 0.46,
+        "start_date": vis[int(len(vis) * 0.48)]["date"],
+        "label_x_ratio": 0.48,
         "label": f"多空分水岭：{support_price:.2f}" + (" (MA60)" if ma60 and abs(support_price - ma60) < 0.05 else " (涨停中位)"),
     })
 
-    # 4. 破位防守 / 强颈线 (hline muted)
+    # 5. 强颈线 / 破位防守位 (MA120 / 平台底)
     annotations.append({
         "type": "hline",
         "tone": "muted",
         "price": stop_price,
-        "start_date": bars[max(0, len(bars) // 2)]["date"],
+        "start_date": vis[int(len(vis) * 0.55)]["date"],
         "label_x_ratio": 0.62,
         "label_pos": "below",
-        "label": f"破位防守位：{stop_price:.2f}",
+        "label": f"破位防守：{stop_price:.2f}" + (" (MA120)" if ma120 and abs(stop_price - ma120) < 0.05 else " (平台底)"),
     })
 
-    # 5. 区间涨幅标尺 (range_arrow)
-    if len(bars) >= 20 and gain_pct >= 10.0:
+    # 6. 区间涨幅标尺 (仅当低点位于前半段时画在左侧，绝不穿插近期箱体)
+    lo_idx = vis.index(lo_bar)
+    if len(vis) >= 40 and lo_idx < int(len(vis) * 0.45) and gain_pct >= 12.0:
         annotations.append({
             "type": "range_arrow",
             "tone": "muted",
             "date": lo_bar["date"],
             "price_from": round(lo_bar["low"], 2),
             "price_to": round(hi_bar["high"], 2),
-            "label_x_ratio": 0.08,
-            "label": f"区间已涨 +{gain_pct:.1f}%",
+            "label_x_ratio": 0.07,
+            "label": f"阶段已涨 +{gain_pct:.1f}% ({'非低位' if gain_pct >= 25 else '温和抬升'})",
         })
 
-    # 6. 成交额峰值异常高亮 (vol_box)
-    max_vol_bar = max(bars[-min(30, len(bars)):], key=lambda b: b.get("amount") or b.get("volume") or 0)
+    # 7. 成交额峰值异常高亮 (vol_box)
+    max_vol_bar = max(vis[-min(35, len(vis)):], key=lambda b: b.get("amount") or b.get("volume") or 0)
     annotations.append({
         "type": "vol_box",
         "tone": "danger" if max_vol_bar["close"] < max_vol_bar["open"] else "warn",
         "start_date": max_vol_bar["date"],
         "end_date": max_vol_bar["date"],
         "label_x_ratio": 0.52,
-        "label": f"近期量能峰值 ({max_vol_bar['date'][5:]})：{'放量阴线警惕' if max_vol_bar['close'] < max_vol_bar['open'] else '放量启动位'}",
+        "label": f"量能峰值 ({max_vol_bar['date'][5:]})：{'高位放量长阴警惕' if max_vol_bar['close'] < max_vol_bar['open'] else '放量启动后缩量'}",
     })
 
     watch_lines = [
@@ -256,8 +330,15 @@ def build_focus_annotations_and_watch_lines(
         {"role": "stop_loss", "price": stop_price, "label": f"破位防守位 {stop_price:.2f}"},
     ]
 
+    upside_pct = round((hi_bar["high"] / max(latest["close"], 0.01) - 1) * 100, 1)
+    downside_pct = round((1 - stop_price / max(latest["close"], 0.01)) * 100, 1)
+    tech_reason = (
+        f"阶段涨幅 +{gain_pct:.1f}%（{'非低位注意节奏' if gain_pct >= 30 else '位置适中'}）；{hub_text}"
+        f"近14日箱体 {box_lo:.2f}~{breakout_price:.2f} 缩量整理，现价距前高压力空间 +{upside_pct:.1f}% / 距破位防守 -{downside_pct:.1f}%。"
+    )
+
     drift = evaluate_watch_line_drift(bars, watch_lines, drawn_at=latest["date"])
-    return {"annotations": annotations, "watch_lines": watch_lines, "drift": drift}
+    return {"annotations": annotations, "watch_lines": watch_lines, "drift": drift, "tech_reason": tech_reason}
 
 
 def evaluate_watch_line_drift(

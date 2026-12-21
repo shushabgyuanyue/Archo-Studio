@@ -347,6 +347,10 @@ def cmd_run(args: argparse.Namespace) -> None:
     elif args.action == "triage":
         res = run_preopen_triage_for_run(run_id=args.run_id)
         _emit(res, exit_code=0 if res.get("ok") else 1)
+    elif args.action == "sync-db":
+        from core.local_kline_store import sync_active_a_share_universe
+        res = sync_active_a_share_universe(target_count=args.limit, bars_limit=250)
+        _emit(res, exit_code=0 if res.get("ok") else 1)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -452,7 +456,7 @@ def build_parser() -> argparse.ArgumentParser:
     arc.set_defaults(func=cmd_archive)
 
     rn = sub.add_parser("run", help="共用单次运行服务（与 MCP 同一条链路，按 run_id 原子保存）")
-    rn.add_argument("action", choices=["start", "candidates", "judge", "get", "list", "search", "triage"])
+    rn.add_argument("action", choices=["start", "candidates", "judge", "get", "list", "search", "triage", "sync-db"])
     rn.add_argument("--run-id", dest="run_id", default=None)
     rn.add_argument("--strategy", default="limit-up-tight")
     rn.add_argument("--version", default=None)

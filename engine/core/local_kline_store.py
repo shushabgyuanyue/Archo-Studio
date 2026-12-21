@@ -294,7 +294,10 @@ def screen_local_universe(
             if len(bars) < 5:
                 continue
             latest = bars[-1]
-            if latest["turnover_pct"] < min_turnover_pct:
+            # Tencent daily K-line omits turnover_pct (0.0); only enforce min_turnover_pct when reported > 0
+            if latest["turnover_pct"] > 0 and latest["turnover_pct"] < min_turnover_pct:
+                continue
+            if latest["turnover_pct"] <= 0 and latest["volume"] <= 0:
                 continue
             lu_thresh = lu_chinext if eligible_meta[sym]["market"] == "chinext" else lu_main
             window = bars[-lookback:]
@@ -361,4 +364,164 @@ def compare_local_vs_iwencai(
             if iwc_recall >= 85.0
             else "存在差异（建议检查本地库覆盖股票数、ST/复权口径或问财附加条件）"
         ),
+    }
+
+
+def sync_active_a_share_universe(
+    target_count: int = 1000,
+    bars_limit: int = 250,
+    workers: int = 16,
+    data_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Sync real active A-share stocks (Main/ChiNext, non-ST, sorted by daily amount) into local SQLite DB.
+    Uses Sina public A-share list as primary and Eastmoney clist as fallback; skips symbols already up to date.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import requests
+    from .ths_screener import fetch_daily_klines_eastmoney
+
+    no_proxy = {"http": None, "https": None}
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn/"}
+    stocks_meta: List[Dict[str, Any]] = []
+    seen: set = set()
+    page_size = 100
+    pages = max(1, (target_count + page_size - 1) // page_size) + 5
+
+    # Primary: Sina public active A-share list (sorted by daily amount descending)
+    for pn in range(1, pages + 1):
+        if len(stocks_meta) >= target_count:
+            break
+        try:
+            r = requests.get(
+                "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData",
+                params={"page": str(pn), "num": str(page_size), "sort": "amount", "asc": "0", "node": "hs_a"},
+                headers=headers,
+                proxies=no_proxy,
+                timeout=8,
+            )
+            r.raise_for_status()
+            rows = r.json() or []
+            if not isinstance(rows, list) or not rows:
+                break
+            for row in rows:
+                sym = str(row.get("code") or "")
+                name = str(row.get("name") or sym)
+                if len(sym) == 6 and sym not in seen and "ST" not in name.upper() and not sym.startswith(("688", "8", "4", "9")):
+                    seen.add(sym)
+                    stocks_meta.append({"symbol": sym, "name": name})
+        except Exception:
+            break
+
+    # Fallback: Eastmoney public clist (only if Sina returned nothing)
+    if not stocks_meta:
+        for pn in range(1, pages + 1):
+            if len(stocks_meta) >= target_count:
+                break
+            try:
+                r = requests.get(
+                    "https://push2.eastmoney.com/api/qt/clist/get",
+                    params={
+                        "pn": str(pn),
+                        "pz": str(page_size),
+                        "po": "1",
+                        "np": "1",
+                        "fltt": "2",
+                        "invt": "2",
+                        "fid": "f6",
+                        "fs": "m:0+t:6,m:0+t:80,m:1+t:2",
+                        "fields": "f12,f14,f2,f3,f6,f8",
+                    },
+                    headers={"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"},
+                    proxies=no_proxy,
+                    timeout=10,
+                )
+                r.raise_for_status()
+                diff = ((r.json() or {}).get("data") or {}).get("diff") or []
+                for row in diff:
+                    sym = str(row.get("f12") or "")
+                    name = str(row.get("f14") or sym)
+                    if len(sym) == 6 and sym not in seen and "ST" not in name.upper() and not sym.startswith("688"):
+                        seen.add(sym)
+                        stocks_meta.append({"symbol": sym, "name": name})
+            except Exception:
+                break
+
+    stocks_meta = stocks_meta[:target_count]
+    if not stocks_meta:
+        return {"ok": False, "error": "未能从公开行情列表获取活跃 A 股清单", "synced": 0}
+
+    # Incremental check: skip symbols that already have >= 200 bars and latest date == today's max date in DB
+    existing_fresh: set = set()
+    db_path = get_kline_db_path(data_dir)
+    if db_path.exists():
+        conn = sqlite3.connect(str(db_path))
+        try:
+            max_dt = conn.execute("SELECT MAX(trade_date) FROM daily_bars").fetchone()[0]
+            if max_dt:
+                rows_ex = conn.execute(
+                    "SELECT symbol, COUNT(*), MAX(trade_date) FROM daily_bars GROUP BY symbol"
+                ).fetchall()
+                for s, cnt, mdt in rows_ex:
+                    if cnt >= min(bars_limit - 30, 180) and mdt == max_dt:
+                        existing_fresh.add(s)
+        finally:
+            conn.close()
+
+    to_fetch = [s for s in stocks_meta if s["symbol"] not in existing_fresh]
+
+    def _fetch_one(st: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        sym = st["symbol"]
+        tx_sym = f"sh{sym}" if sym.startswith(("6", "9")) else f"sz{sym}"
+        tx_url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tx_sym},day,,,{bars_limit},qfq"
+        try:
+            r2 = requests.get(tx_url, headers={"User-Agent": headers["User-Agent"]}, proxies=no_proxy, timeout=5)
+            r2.raise_for_status()
+            node = ((r2.json() or {}).get("data") or {}).get(tx_sym) or {}
+            raw_days = node.get("qfqday") or node.get("day") or []
+            bars: List[Dict[str, Any]] = []
+            prev_c = None
+            for row in raw_days:
+                if len(row) < 6:
+                    continue
+                o, c, h, l, v = float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5])
+                chg = round((c / prev_c - 1) * 100, 2) if prev_c and prev_c > 0 else 0.0
+                amp = round((h - l) / max(prev_c or l, 0.01) * 100, 2)
+                bars.append({
+                    "date": str(row[0])[:10],
+                    "open": o,
+                    "close": c,
+                    "high": h,
+                    "low": l,
+                    "volume": v,
+                    "amount": round(v * c * 100.0, 0),
+                    "amplitude_pct": amp,
+                    "change_pct": chg,
+                    "turnover_pct": 0.0,
+                })
+                prev_c = c
+            if bars:
+                return {"symbol": sym, "name": st["name"], "bars": bars}
+        except Exception:
+            return None
+        return None
+
+    fetched: List[Dict[str, Any]] = []
+    if to_fetch:
+        with ThreadPoolExecutor(max_workers=min(workers, 10)) as ex:
+            futs = [ex.submit(_fetch_one, s) for s in to_fetch]
+            for f in as_completed(futs):
+                item = f.result()
+                if item:
+                    fetched.append(item)
+
+    res = bulk_upsert_stocks(fetched, data_dir=data_dir) if fetched else {"stocks": 0, "bars_inserted": 0, "rejected": 0}
+    stats = get_store_stats_readonly(data_dir=data_dir)
+    return {
+        "ok": True,
+        "requested": len(stocks_meta),
+        "skipped_fresh": len(existing_fresh & {s["symbol"] for s in stocks_meta}),
+        "newly_synced": res["stocks"],
+        "total_stocks_in_db": stats.get("stocks_count", 0),
+        "bars_inserted": res["bars_inserted"],
+        "rejected_bars": res["rejected"],
     }
