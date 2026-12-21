@@ -116,7 +116,13 @@
           <p>请在桌面 Agent 下达任务（例如「用策略 A 跑重点名单」），完成后本页自动只读展示同一份 <code>run_id</code> 重点名单与证据。</p>
         </div>
 
-        <!-- 顶部紧凑视觉条带：左侧板块矩形热力图 + 右侧低饱和外拉折线环形图（点击穿透看全部） -->
+        <!-- 宏观异动脉搏一言条（精简不重复下方数字，完整展示一句结论） -->
+        <div id="macroPulseBar" class="macro-pulse-bar hidden">
+          <span class="macro-badge">大盘脉搏</span>
+          <span id="macroSummaryText" class="macro-summary-text">--</span>
+        </div>
+
+        <!-- 顶部紧凑视觉条带：左侧券商红深浅板块热力图 + 右侧外拉折线环形图（点击穿透看全部） -->
         <div id="topInsightsBar" class="top-insights-bar hidden">
           <section id="sectorBox" class="callout-donut-panel hidden">
             <div class="callout-panel-head">
@@ -306,36 +312,28 @@
                 <h2 style="margin:0;font-size:17px;">开盘 15 分钟作战台（09:15–09:30）</h2>
                 <span id="triagePhaseBadge" class="triage-phase-badge hidden">--</span>
               </div>
-              <span id="triageConsoleSub" class="muted-text">左侧对照昨日重点作战卡，右侧实时追踪 ≥ +7% 异动股，两边重合自动高亮「双向共振」</span>
+              <span id="triageConsoleSub" class="muted-text">按标签权重自动排序（昨日重点池 × 今日 ≥+7% 异动置顶），点击标的右侧查看实时详情与作战卡</span>
             </div>
             <div id="triageSummaryPills" class="triage-pills"></div>
           </div>
-
-          <div id="triageResonanceBar" class="triage-resonance-bar hidden"></div>
 
           <div id="triageEmptyState" class="empty-run-state hidden">
             <h2>当前未进入 09:15–09:30 竞价窗口或尚未触发检测</h2>
             <p>实盘请于交易日 09:15–09:30 在桌面 Agent 说「跑开盘 15 分钟竞价检测」（或执行 <code>archo.py run triage</code>），系统只读拉取免费公开行情，不编造、不预填数据。</p>
           </div>
 
-          <div id="triageSplitWrap" class="triage-split-grid hidden">
-            <!-- 左栏：昨日重点标的 + 绝对数字作战卡 -->
+          <div id="triageMasterDetail" class="triage-md-grid hidden">
+            <!-- 左栏：统一优先级作战队列（标签越多/权重越高越靠前） -->
             <div class="triage-col-card">
               <div class="triage-col-head">
-                <strong>昨日重点池（作战卡对照）</strong>
-                <span id="triageFocusCount" class="muted-text">0 只</span>
+                <strong>作战优先级队列</strong>
+                <span id="triageQueueMeta" class="muted-text">0 只</span>
               </div>
-              <div id="triageFocusList" class="triage-col-body"></div>
+              <div id="triageQueueList" class="triage-col-body"></div>
             </div>
 
-            <!-- 右栏：今日 >= +7% 异动池 -->
-            <div class="triage-col-card">
-              <div class="triage-col-head">
-                <strong>今日 ≥ +7% 异动池</strong>
-                <span id="triageAnomalyMeta" class="muted-text">0 只</span>
-              </div>
-              <div id="triageAnomalyList" class="triage-col-body"></div>
-            </div>
+            <!-- 右栏：选中标的实时详情 + 作战卡 -->
+            <div id="triageDetailPane" class="triage-col-card triage-detail-pane"></div>
           </div>
         </div>
       </section>

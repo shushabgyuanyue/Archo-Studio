@@ -226,11 +226,11 @@
 
     function renderCalloutDonut(container, segments, centerNum, centerSub, onSliceClick) {
       const W = 480;
-      const H = 122;
+      const H = 104;
       const cx = W / 2;
       const cy = H / 2;
-      const r = 40;
-      const strokeW = 10;
+      const r = 34;
+      const strokeW = 9;
       const circ = 2 * Math.PI * r;
       const total = segments.reduce((acc, s) => acc + (s.value || 0), 0) || 1;
 
@@ -261,7 +261,7 @@
         else leftItems.push(s);
       });
 
-      const ySlots = (n) => (n === 1 ? [cy] : n === 2 ? [34, 88] : [20, 61, 102]);
+      const ySlots = (n) => (n === 1 ? [cy] : n === 2 ? [30, 74] : [18, 52, 86]);
       const callouts = [];
 
       const buildSide = (items, isRight) => {
@@ -311,23 +311,22 @@
       });
     }
 
-    // 克制低饱和金融色盘（区分清晰但不刺眼，与黑白灰底板协调）
-    const mutedDonutPalette = ["#9f3a38", "#b47329", "#3b5b7a", "#5c667a", "#3d7468", "#7d8590"];
-    const treemapPalette = [
-      { bg: "#2f4858", ink: "#ffffff" },
-      { bg: "#466373", ink: "#ffffff" },
-      { bg: "#7d4f47", ink: "#ffffff" },
-      { bg: "#5b6d5b", ink: "#ffffff" },
-      { bg: "#8c6d46", ink: "#ffffff" },
-      { bg: "#64697d", ink: "#ffffff" },
-      { bg: "#7c858e", ink: "#ffffff" },
-      { bg: "#9aa1a9", ink: "#1c1d20" },
+    // 券商单色深浅渐变：左侧板块热力图用券商红深浅映射异动热度；右侧二筛排除用蓝灰深浅映射淘汰占比
+    const brokerDonutPalette = ["#2c4a6e", "#44688f", "#6386ab", "#87a4c2", "#acc2d8", "#d2dfeb"];
+    const brokerRedTreemapPalette = [
+      { bg: "#b92b27", ink: "#ffffff" },
+      { bg: "#c93b3b", ink: "#ffffff" },
+      { bg: "#d9534f", ink: "#ffffff" },
+      { bg: "#e26d66", ink: "#ffffff" },
+      { bg: "#ea8881", ink: "#ffffff" },
+      { bg: "#f1a6a0", ink: "#4a1210" },
+      { bg: "#f6c3be", ink: "#4a1210" },
+      { bg: "#fadad7", ink: "#4a1210" },
     ];
 
     function renderSectorTreemap(container, items, totalS1, onTileClick) {
       if (!container || !items.length) return;
       const top = items.slice(0, 8);
-      // Row 1: Top 3 sectors; Row 2: Next up to 5 sectors (area proportional via flex-grow)
       const row1 = top.slice(0, 3);
       const row2 = top.slice(3, 8);
       const sum1 = row1.reduce((a, b) => a + (b.count || 0), 0) || 1;
@@ -336,7 +335,7 @@
       const renderRow = (rowItems, offsetIdx, rowGrow) => {
         const tiles = rowItems
           .map((s, idx) => {
-            const pal = treemapPalette[(offsetIdx + idx) % treemapPalette.length];
+            const pal = brokerRedTreemapPalette[(offsetIdx + idx) % brokerRedTreemapPalette.length];
             return `
               <button type="button" class="treemap-tile" data-sector="${s.sector}" style="flex:${Math.max(1, s.count)} 1 0;background:${pal.bg};color:${pal.ink};" title="${s.sector}：${s.count} 只（占初筛 ${s.pct}%）">
                 <span class="tm-name">${s.sector}</span>
@@ -361,19 +360,19 @@
       });
     }
 
-    // 1. 近期涨停热点板块（矩形热力方块图，面积按家数，点击穿透看全部）
+    // 1. 近期涨停热点板块（券商红深浅矩形热力图，面积按家数，点击穿透看全部）
     const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 8);
     const secBox = $("sectorBox");
     if (secDist.length) {
       secBox.classList.remove("hidden");
       const totalS1 = counts.stage1_candidates || 0;
-      $("cntStage1Sec").textContent = `初筛 ${totalS1} 只 · 面积按家数 · 点击看全部`;
+      $("cntStage1Sec").textContent = `初筛 ${totalS1} 只 · 越红越热 · 点击看全部`;
       renderSectorTreemap($("sectorTreemapWrap"), secDist, totalS1, (secKey) => openDrilldown("sector", secKey));
     } else {
       secBox.classList.add("hidden");
     }
 
-    // 2. 二筛排除原因（低饱和金融色盘外拉折线环形图）
+    // 2. 二筛排除原因（券商红橙蓝灰外拉折线环形图）
     const summary = run.stage2_summary || {};
     const bd = summary.breakdown || [];
     const bdBox = $("breakdownBox");
@@ -386,11 +385,37 @@
         label: it.reason.replace(/（.*?）/g, ""),
         value: it.count,
         pct: it.pct_of_pool,
-        color: mutedDonutPalette[i % mutedDonutPalette.length],
+        color: brokerDonutPalette[i % brokerDonutPalette.length],
       }));
       renderCalloutDonut($("bdDonutWrap"), bdSegs, String(totalEx), "二筛排除", (reasonKey) => openDrilldown("reason", reasonKey));
     } else {
       bdBox.classList.add("hidden");
+    }
+
+    // 3. 宏观异动脉搏一言条（由真实一筛/二筛数据直接推导，不编造）
+    const macroBar = $("macroPulseBar");
+    if (macroBar && (counts.stage1_candidates || 0) > 0 && bd.length) {
+      const totalS1 = counts.stage1_candidates || 1;
+      const focusCnt = counts.focus || 0;
+      const survPct = ((focusCnt / totalS1) * 100).toFixed(1);
+      const breakItem = bd.find((x) => (x.reason || "").includes("跌破涨停实体中位"));
+      const volItem = bd.find((x) => (x.reason || "").includes("未充分缩量"));
+      const breakPct = breakItem ? Number(breakItem.pct_of_pool) : 0;
+      const volPct = volItem ? Number(volItem.pct_of_pool) : 0;
+      const weakSum = Math.round(breakPct + volPct);
+      const topSectors = secDist.slice(0, 2).map((s) => s.sector).join("、");
+      let verdict = "";
+      if (weakSum >= 60) {
+        verdict = `近期异动破位与派发合计占 ${weakSum}%，存量抱团明显、持续承接偏弱${topSectors ? `（主线聚焦${topSectors}）` : ""}，宜控仓只做高确定性缩量突破。`;
+      } else if (weakSum >= 40) {
+        verdict = `异动后分化加剧（破位/放量占 ${weakSum}%）${topSectors ? `，资金向${topSectors}集中` : ""}，优先跟踪缩量守支撑标的。`;
+      } else {
+        verdict = `异动整体承接偏强（破位/放量仅占 ${weakSum}%）${topSectors ? `，主线围绕${topSectors}扩散` : ""}，可积极跟进突破信号。`;
+      }
+      $("macroSummaryText").textContent = verdict;
+      macroBar.classList.remove("hidden");
+    } else if (macroBar) {
+      macroBar.classList.add("hidden");
     }
 
     $("topInsightsBar").classList.toggle("hidden", !bd.length && !secDist.length);
@@ -883,23 +908,21 @@
     const run = state.run;
     const triage = run && run.preopen_triage;
     const emptyEl = $("triageEmptyState");
-    const splitEl = $("triageSplitWrap");
+    const mdEl = $("triageMasterDetail");
     const pillsEl = $("triageSummaryPills");
     const phaseEl = $("triagePhaseBadge");
-    const resBar = $("triageResonanceBar");
-    const focusListEl = $("triageFocusList");
-    const anomListEl = $("triageAnomalyList");
+    const queueListEl = $("triageQueueList");
+    const detailPane = $("triageDetailPane");
 
     if (!triage) {
       emptyEl.classList.remove("hidden");
-      splitEl.classList.add("hidden");
+      mdEl.classList.add("hidden");
       phaseEl.classList.add("hidden");
-      resBar.classList.add("hidden");
       pillsEl.innerHTML = "";
       return;
     }
     emptyEl.classList.add("hidden");
-    splitEl.classList.remove("hidden");
+    mdEl.classList.remove("hidden");
 
     const phase = triage.session_phase || {};
     if (phase.label) {
@@ -913,121 +936,284 @@
     const anomalies = triage.anomalies || [];
     const anomMeta = triage.anomaly_meta || {};
     const resCount = triage.resonance_count || 0;
+    const candMap = {};
+    (run.candidates || []).forEach((c) => { candMap[c.symbol] = c; });
 
     $("triageConsoleSub").textContent = `快照时间：${anomMeta.quote_time || triage.evaluated_at || "--"} · 数据源：${anomMeta.source || "腾讯公开行情(只读 · 约3-5秒延迟 · 0费用)"}`;
     pillsEl.innerHTML = `
       <span class="status-pill ${resCount > 0 ? "st-res" : ""}">双向共振 ${resCount}</span>
-      <span class="status-pill st-ok">保留作战 ${triage.kept_count}</span>
-      <span class="status-pill st-fail">直接挂掉 ${triage.dropped_count}</span>
-      <span class="status-pill">≥+7%异动 ${anomalies.length}</span>
+      <span class="status-pill st-ok">昨日重点 ${triage.kept_count}</span>
+      <span class="status-pill">今日异动 ${anomalies.length}</span>
+      <span class="status-pill st-fail">竞价放弃 ${triage.dropped_count}</span>
     `;
 
-    // 双向共振高亮条
-    const resItems = [...(triage.kept || []), ...(triage.dropped || []), ...(triage.unverified || [])].filter((x) => x.is_resonance);
-    if (resItems.length) {
-      resBar.classList.remove("hidden");
-      resBar.innerHTML = `
-        <span class="res-bar-label">双向共振（昨日重点 ∩ 今日 ≥+7% 异动）</span>
-        <div class="res-bar-chips">
-          ${resItems
-            .map((it) => {
-              const chg = (it.quote && (it.quote.change_pct ?? it.quote.open_pct)) ?? null;
-              return `<button type="button" class="res-chip" data-jump="${it.symbol}"><strong>${it.name}</strong> ${it.symbol} <span>${fmtPct(chg)}</span></button>`;
-            })
-            .join("")}
-        </div>
-      `;
-      resBar.querySelectorAll("[data-jump]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.selectedSymbol = btn.dataset.jump;
-          document.querySelector('[data-view="view-workbench"]').click();
-        });
-      });
-    } else {
-      resBar.classList.add("hidden");
-    }
-
-    // 左栏：昨日重点标的 + 绝对数字作战卡
-    const allFocus = [...(triage.kept || []), ...(triage.unverified || []), ...(triage.dropped || [])];
-    $("triageFocusCount").textContent = `${allFocus.length} 只（保留 ${triage.kept_count} · 挂掉 ${triage.dropped_count}）`;
-    focusListEl.innerHTML = "";
-    allFocus.forEach((it) => {
+    // 合并「昨日重点池」与「今日 >=+7% 异动池」为单一优先级队列
+    const mergedMap = {};
+    const focusRows = [...(triage.kept || []), ...(triage.unverified || []), ...(triage.dropped || [])];
+    focusRows.forEach((it) => {
+      const cand = candMap[it.symbol] || {};
       const q = it.quote || {};
-      const bc = it.battle_card || {};
-      const card = document.createElement("div");
-      card.className = "triage-item-card" + (it.triage_code === "dropped" ? " is-dropped" : "") + (it.is_resonance ? " is-resonance" : "");
-      card.innerHTML = `
-        <div class="ti-top">
-          <div class="ti-id">
-            <strong>${it.name}</strong>
-            <span class="muted-text">${it.symbol}</span>
-            ${it.is_resonance ? '<span class="res-badge">双向共振</span>' : ""}
-            <span class="triage-chip ${it.triage_code}" style="margin:0;">${it.triage_status}</span>
-          </div>
-          <div class="ti-quote">
-            <span>${q.open_price ? Number(q.open_price).toFixed(2) : "未获取"}</span>
-            <strong class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</strong>
-          </div>
-        </div>
-        <div class="ti-nums">
-          <span>突破 <b>${bc.breakout_alert_price ? Number(bc.breakout_alert_price).toFixed(2) : "--"}</b></span>
-          <span>防守 <b>${bc.stop_alert_price ? Number(bc.stop_alert_price).toFixed(2) : "--"}</b></span>
-          <span>前15分额 <b>${bc.target_15m_amount_yi ? bc.target_15m_amount_yi + "亿" : "--"}</b></span>
-        </div>
-        <div class="ti-foot">
-          <span class="ti-reason">${it.reason || ""}</span>
-          <div class="ti-actions">
-            <button type="button" class="btn btn-subtle btn-xs" data-jump="${it.symbol}">看图</button>
-            <button type="button" class="btn btn-subtle btn-xs" data-copy="${bc.alert_copy_text || ""}">复制预警</button>
-          </div>
-        </div>
-      `;
-      card.querySelector("[data-jump]").addEventListener("click", () => {
-        state.selectedSymbol = it.symbol;
-        document.querySelector('[data-view="view-workbench"]').click();
-      });
-      const cpBtn = card.querySelector("[data-copy]");
-      cpBtn.addEventListener("click", () => {
-        if (navigator.clipboard && bc.alert_copy_text) {
-          navigator.clipboard.writeText(bc.alert_copy_text);
-          cpBtn.textContent = "已复制";
-          setTimeout(() => { cpBtn.textContent = "复制预警"; }, 1200);
-        }
-      });
-      focusListEl.appendChild(card);
+      mergedMap[it.symbol] = {
+        symbol: it.symbol,
+        name: it.name,
+        sector: cand.sector || (cand.stage1_raw && cand.stage1_raw.sector) || "未分类",
+        inFocus: true,
+        inAnomaly: Boolean(it.is_resonance),
+        triageCode: it.triage_code,
+        triageStatus: it.triage_status,
+        triageReason: it.reason || "",
+        battleCard: it.battle_card || cand.battle_card || null,
+        rehearsal: cand.operation_rehearsal || null,
+        m5: cand.m5_analysis || null,
+        shortReason: cand.short_reason || "",
+        quote: {
+          prev_close: q.prev_close ?? null,
+          open_price: q.open_price ?? null,
+          latest_price: q.latest_price ?? q.open_price ?? cand.latest_price ?? null,
+          open_pct: q.open_pct ?? null,
+          change_pct: q.change_pct ?? q.open_pct ?? cand.change_pct ?? null,
+          amount_yi: q.amount_yi ?? null,
+          turnover_pct: q.turnover_pct ?? null,
+          quote_time: q.quote_time || anomMeta.quote_time || "--",
+        },
+      };
     });
 
-    // 右栏：今日 >= +7% 异动池
-    $("triageAnomalyMeta").textContent = `扫描 ${anomMeta.scanned_count || 0} 只 · 命中 ≥+${anomMeta.min_change_pct || 7}% 共 ${anomalies.length} 只`;
-    anomListEl.innerHTML = "";
-    if (!anomalies.length) {
-      anomListEl.innerHTML = `<div class="muted-text" style="padding:28px 16px;text-align:center;">当前快照暂无涨幅 ≥ +${anomMeta.min_change_pct || 7}% 的异动标的</div>`;
-    } else {
-      anomalies.forEach((a) => {
-        const row = document.createElement("div");
-        row.className = "triage-anom-row" + (a.is_resonance ? " is-resonance" : "");
-        row.innerHTML = `
-          <div class="anom-main">
-            <div class="ti-id">
-              <strong>${a.name}</strong>
-              <span class="muted-text">${a.symbol}</span>
-              <span class="anom-sector">${a.sector || "未分类"}</span>
-              ${a.is_resonance ? '<span class="res-badge">双向共振</span>' : ""}
+    anomalies.forEach((a) => {
+      if (mergedMap[a.symbol]) {
+        mergedMap[a.symbol].inAnomaly = true;
+        if (a.sector && a.sector !== "未分类") mergedMap[a.symbol].sector = a.sector;
+        if (a.change_pct != null) mergedMap[a.symbol].quote.change_pct = a.change_pct;
+        if (a.latest_price != null) mergedMap[a.symbol].quote.latest_price = a.latest_price;
+        if (a.amount_yi != null) mergedMap[a.symbol].quote.amount_yi = a.amount_yi;
+        if (a.turnover_pct != null) mergedMap[a.symbol].quote.turnover_pct = a.turnover_pct;
+      } else {
+        const cand = candMap[a.symbol] || {};
+        mergedMap[a.symbol] = {
+          symbol: a.symbol,
+          name: a.name,
+          sector: a.sector || cand.sector || "未分类",
+          inFocus: false,
+          inAnomaly: true,
+          triageCode: "anomaly",
+          triageStatus: "今日异动",
+          triageReason: "今日盘中/竞价涨幅 ≥ +7%，非昨日重点池，需核对资金力度与消息面催化",
+          battleCard: cand.battle_card || null,
+          rehearsal: cand.operation_rehearsal || null,
+          m5: cand.m5_analysis || null,
+          shortReason: cand.short_reason || "",
+          quote: {
+            prev_close: null,
+            open_price: a.open_price ?? null,
+            latest_price: a.latest_price ?? null,
+            open_pct: a.open_pct ?? null,
+            change_pct: a.change_pct ?? null,
+            amount_yi: a.amount_yi ?? null,
+            turnover_pct: a.turnover_pct ?? null,
+            quote_time: a.quote_time || anomMeta.quote_time || "--",
+          },
+        };
+      }
+    });
+
+    // 计算标签与综合优先级权重（标签越多、共振越强越靠前）
+    const queue = Object.values(mergedMap).map((item) => {
+      const tags = [];
+      let score = 0;
+      const isDropped = item.triageCode === "dropped";
+      if (item.inFocus && item.inAnomaly && !isDropped) {
+        tags.push({ text: "双向共振", cls: "tag-res" });
+        score += 240;
+      }
+      if (item.inFocus) {
+        tags.push({ text: "昨日重点池", cls: isDropped ? "tag-muted" : "tag-focus" });
+        score += isDropped ? 10 : 140;
+      }
+      if (item.inAnomaly) {
+        tags.push({ text: "今日异动≥7%", cls: "tag-anom" });
+        score += 60;
+      }
+      if (!isDropped && (item.quote.amount_yi || 0) >= 10) {
+        tags.push({ text: "大额≥10亿", cls: "tag-cap" });
+        score += 12;
+      }
+      if (isDropped) {
+        tags.push({ text: "竞价放弃", cls: "tag-drop" });
+      }
+      // 细粒度排序加分（涨幅 / 成交额）
+      score += Math.min(20, Math.max(-5, Number(item.quote.change_pct || 0)));
+      score += Math.min(8, Number(item.quote.amount_yi || 0) * 0.3);
+      return { ...item, tags, score, isDropped };
+    });
+
+    queue.sort((a, b) => b.score - a.score);
+    $("triageQueueMeta").textContent = `共 ${queue.length} 只 · 按优先级排序`;
+
+    if (!state.selectedTriageSymbol || !mergedMap[state.selectedTriageSymbol]) {
+      state.selectedTriageSymbol = queue.length ? queue[0].symbol : null;
+    }
+
+    function renderSelectedTriageDetail() {
+      const cur = queue.find((x) => x.symbol === state.selectedTriageSymbol) || queue[0];
+      if (!cur) {
+        detailPane.innerHTML = '<div class="muted-text" style="padding:36px;text-align:center;">暂无标的</div>';
+        return;
+      }
+      const q = cur.quote || {};
+      const bc = cur.battleCard;
+      const rh = cur.rehearsal;
+      const m5 = cur.m5;
+      const curP = q.latest_price != null ? Number(q.latest_price) : null;
+      const stpP = bc && bc.stop_alert_price ? Number(bc.stop_alert_price) : null;
+      const supP = bc && bc.support_price ? Number(bc.support_price) : null;
+      const brkP = bc && bc.breakout_alert_price ? Number(bc.breakout_alert_price) : null;
+
+      let gaugeHtml = "";
+      if (curP && stpP && brkP && brkP > stpP) {
+        const span = brkP - stpP;
+        const pctCur = Math.max(2, Math.min(98, ((curP - stpP) / span) * 100));
+        const pctMid = supP ? Math.max(5, Math.min(95, ((supP - stpP) / span) * 100)) : null;
+        const distStop = ((stpP - curP) / curP * 100).toFixed(1);
+        const distBrk = ((brkP - curP) / curP * 100).toFixed(1);
+        gaugeHtml = `
+          <div class="price-gauge" style="margin-top:0;">
+            <div class="gauge-labels">
+              <span>防守 ${stpP.toFixed(2)}</span>
+              <span>${supP ? "分水岭 " + supP.toFixed(2) : ""}</span>
+              <span>突破 ${brkP.toFixed(2)}</span>
             </div>
-            <div class="anom-sub">
-              <span>成交额 ${a.amount_yi != null ? a.amount_yi.toFixed(2) + "亿" : "--"}</span>
-              <span>换手 ${a.turnover_pct != null ? Number(a.turnover_pct).toFixed(1) + "%" : "--"}</span>
-              <span>开盘 ${fmtPct(a.open_pct)}</span>
+            <div class="gauge-track">
+              ${pctMid !== null ? `<div class="gauge-mid-tick" style="left:${pctMid}%"></div>` : ""}
+              <div class="gauge-dot" style="left:${pctCur}%"></div>
             </div>
-          </div>
-          <div class="anom-right">
-            <div class="anom-price">${a.latest_price != null ? Number(a.latest_price).toFixed(2) : "--"}</div>
-            <span class="pct-pill pct-up">${fmtPct(a.change_pct)}</span>
+            <div class="gauge-spaces">
+              <span>距防守 ${distStop}%</span>
+              <span>距突破 ${Number(distBrk) >= 0 ? "+" : ""}${distBrk}%</span>
+            </div>
           </div>
         `;
-        anomListEl.appendChild(row);
-      });
+      }
+
+      const tagsHtml = cur.tags.map((t) => `<span class="tq-tag ${t.cls}">${t.text}</span>`).join("");
+      const intradayPull = q.change_pct != null && q.open_pct != null ? (Number(q.change_pct) - Number(q.open_pct)).toFixed(2) : null;
+
+      detailPane.innerHTML = `
+        <div class="td-head">
+          <div>
+            <div class="td-title-row">
+              <h3>${cur.name}</h3>
+              <span class="stock-code">${cur.symbol}</span>
+              <span class="anom-sector">${cur.sector}</span>
+              ${tagsHtml}
+            </div>
+            <div class="td-price-row">
+              <strong class="td-price">${curP !== null ? curP.toFixed(2) : "未获取"}</strong>
+              <span class="pct-pill ${pctClass(q.change_pct)}">${fmtPct(q.change_pct)}</span>
+              <span class="muted-text">快照：${q.quote_time || "--"}</span>
+            </div>
+          </div>
+          <div class="td-actions">
+            ${bc && bc.alert_copy_text ? `<button type="button" id="btnTdCopy" class="btn btn-subtle btn-sm">复制预警价</button>` : ""}
+            <button type="button" id="btnTdChart" class="btn btn-primary btn-sm">看日K / 5分图 ›</button>
+          </div>
+        </div>
+
+        <div class="td-body">
+          <!-- 实时分时/盘口快照四格 -->
+          <div class="td-live-strip">
+            <div class="td-stat"><span class="meta-k">开盘价 / 涨幅</span><strong>${q.open_price != null ? Number(q.open_price).toFixed(2) : "--"} <em class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</em></strong></div>
+            <div class="td-stat"><span class="meta-k">盘中拉升力度</span><strong class="${intradayPull !== null && Number(intradayPull) >= 0 ? "pct-up" : "pct-down"}">${intradayPull !== null ? (Number(intradayPull) >= 0 ? "+" : "") + intradayPull + "%" : "--"}</strong></div>
+            <div class="td-stat"><span class="meta-k">实时成交额</span><strong>${q.amount_yi != null ? Number(q.amount_yi).toFixed(2) + " 亿" : "--"}</strong></div>
+            <div class="td-stat"><span class="meta-k">实时换手率</span><strong>${q.turnover_pct != null ? Number(q.turnover_pct).toFixed(2) + "%" : "--"}</strong></div>
+          </div>
+
+          <!-- 判定结论条 -->
+          <div class="td-verdict ${cur.isDropped ? "dropped" : cur.inFocus ? "kept" : "anom"}">
+            <strong>${cur.triageStatus}</strong>
+            <span>${cur.triageReason}</span>
+          </div>
+
+          ${bc ? `
+            <div class="td-section">
+              <div class="td-sec-title">绝对数字作战卡</div>
+              <div class="battle-grid" style="margin-bottom:10px;">
+                <div><span class="meta-k">突破预警</span><strong class="num-up">${brkP ? brkP.toFixed(2) : "--"}</strong></div>
+                <div><span class="meta-k">破位防守</span><strong class="num-down">${stpP ? stpP.toFixed(2) : "--"}</strong></div>
+                <div><span class="meta-k">前15分达标额</span><strong>${bc.target_15m_amount_yi ? bc.target_15m_amount_yi + "亿" : "--"}</strong></div>
+              </div>
+              ${gaugeHtml}
+              <div class="kv-grid" style="margin-top:10px;">
+                <div class="kv-row"><span class="meta-k">观察区间</span><strong>${(rh && rh.entry_zone) || "--"}</strong></div>
+                <div class="kv-row"><span class="meta-k">5分均价线</span><strong>${m5 && m5.available && m5.vwap_proxy ? Number(m5.vwap_proxy).toFixed(2) : "未获取"}</strong></div>
+                <div class="kv-row"><span class="meta-k">形态结构</span><strong>${cur.shortReason || "--"}</strong></div>
+                <div class="kv-row"><span class="meta-k">放弃红线</span><strong>${stpP ? "破 " + stpP.toFixed(2) + " 或跌破分时均价线" : "--"}</strong></div>
+              </div>
+            </div>
+          ` : `
+            <div class="td-section">
+              <div class="td-sec-title">今日突发异动 · 临盘核对清单</div>
+              <div class="kv-grid" style="margin-top:4px;">
+                <div class="kv-row"><span class="meta-k">所属板块</span><strong>${cur.sector}</strong></div>
+                <div class="kv-row"><span class="meta-k">资金承接</span><strong>${(q.amount_yi || 0) >= 10 ? "大额主攻（≥10亿）" : (q.amount_yi || 0) >= 3 ? "流动性达标（≥3亿）" : "成交偏小，谨防脉冲"}</strong></div>
+                <div class="kv-row"><span class="meta-k">筹码换手</span><strong>${q.turnover_pct != null ? (Number(q.turnover_pct) >= 15 ? "高换手分歧/接力（" + Number(q.turnover_pct).toFixed(1) + "%）" : "换手温和（" + Number(q.turnover_pct).toFixed(1) + "%）") : "--"}</strong></div>
+                <div class="kv-row"><span class="meta-k">操作提醒</span><strong>非昨日重点池，先核对板块梯队与突发催化再决定是否跟随</strong></div>
+              </div>
+            </div>
+          `}
+        </div>
+      `;
+
+      const chartBtn = $("btnTdChart");
+      if (chartBtn) {
+        chartBtn.addEventListener("click", () => {
+          state.selectedSymbol = cur.symbol;
+          document.querySelector('[data-view="view-workbench"]').click();
+        });
+      }
+      const copyBtn = $("btnTdCopy");
+      if (copyBtn && bc && bc.alert_copy_text) {
+        copyBtn.addEventListener("click", () => {
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(bc.alert_copy_text);
+            copyBtn.textContent = "已复制";
+            setTimeout(() => { copyBtn.textContent = "复制预警价"; }, 1200);
+          }
+        });
+      }
     }
+
+    queueListEl.innerHTML = "";
+    queue.forEach((item, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className =
+        "tq-row" +
+        (item.symbol === state.selectedTriageSymbol ? " active" : "") +
+        (item.isDropped ? " is-dropped" : "");
+      const tagsHtml = item.tags.map((t) => `<span class="tq-tag ${t.cls}">${t.text}</span>`).join("");
+      btn.innerHTML = `
+        <div class="tq-row-top">
+          <div class="tq-id">
+            <span class="tq-rank">${idx + 1}</span>
+            <strong>${item.name}</strong>
+            <span class="muted-text">${item.symbol}</span>
+          </div>
+          <div class="tq-price-box">
+            <span>${item.quote.latest_price != null ? Number(item.quote.latest_price).toFixed(2) : "--"}</span>
+            <strong class="${pctClass(item.quote.change_pct)}">${fmtPct(item.quote.change_pct)}</strong>
+          </div>
+        </div>
+        <div class="tq-tags-row">${tagsHtml}</div>
+      `;
+      btn.addEventListener("click", () => {
+        state.selectedTriageSymbol = item.symbol;
+        queueListEl.querySelectorAll(".tq-row").forEach((el, i) => el.classList.toggle("active", i === idx));
+        renderSelectedTriageDetail();
+      });
+      queueListEl.appendChild(btn);
+    });
+
+    renderSelectedTriageDetail();
   }
 
   function bindEvents() {
