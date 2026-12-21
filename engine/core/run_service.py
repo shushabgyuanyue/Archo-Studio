@@ -173,6 +173,29 @@ def _update_index_for_run(run: Dict[str, Any], idempotency_key: Optional[str] = 
 
     summary = _summarize_run(run)
     existing = [r for r in idx.get("runs", []) if r.get("run_id") != run_id]
+
+    # Same-day final overwrite for real local_db runs: keep only the latest completed run per trade_date
+    if (
+        run.get("status") == "completed"
+        and not run.get("is_demo")
+        and (run.get("stage1") or {}).get("source_mode") == "local_db"
+        and run.get("trade_date")
+        and seq >= int(idx.get("latest_run_seq", 0))
+    ):
+        tdate = run["trade_date"]
+        kept_runs = []
+        for r in existing:
+            if r.get("trade_date") == tdate and not r.get("is_demo") and int(r.get("seq", 0)) < seq:
+                old_p = _run_path(r["run_id"], data_dir)
+                try:
+                    if old_p.exists():
+                        old_p.unlink()
+                except OSError:
+                    pass
+                continue
+            kept_runs.append(r)
+        existing = kept_runs
+
     existing.append(summary)
     existing.sort(key=lambda r: int(r.get("seq", 0)), reverse=True)
     idx["runs"] = existing[:100]
