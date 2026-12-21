@@ -1013,27 +1013,64 @@
     (run.candidates || []).forEach((c) => { candMap[c.symbol] = c; });
 
     $("triageConsoleSub").textContent = `快照 ${anomMeta.quote_time || triage.evaluated_at || "--"}`;
-    pillsEl.innerHTML = `
-      <span class="status-pill ${resCount > 0 ? "st-res" : ""}">双向共振 ${resCount}</span>
-      <span class="status-pill st-ok">昨日重点 ${triage.kept_count}</span>
-      <span class="status-pill">今日异动 ${anomalies.length}</span>
-      <span class="status-pill st-fail">竞价放弃 ${triage.dropped_count}</span>
-    `;
+    // 实操硬红线：仅涨幅 >= +7% 的异动标的才进入实操工作台优先级队列（未达 7% 的昨日重点留在「标的观察」）
+    const HARD_LINE_PCT = Number(anomMeta.min_change_pct || 7.0);
+    const focusBySym = {};
+    [...(triage.kept || []), ...(triage.unverified || []), ...(triage.dropped || [])].forEach((it) => {
+      focusBySym[it.symbol] = it;
+    });
 
-    // 合并「昨日重点池」与「今日 >=+7% 异动池」为单一优先级队列
     const mergedMap = {};
-    const focusRows = [...(triage.kept || []), ...(triage.unverified || []), ...(triage.dropped || [])];
-    focusRows.forEach((it) => {
-      const cand = candMap[it.symbol] || {};
+    anomalies.forEach((a) => {
+      const chgVal = a.change_pct != null ? Number(a.change_pct) : a.open_pct != null ? Number(a.open_pct) : null;
+      if (chgVal === null || chgVal < HARD_LINE_PCT) return;
+      const cand = candMap[a.symbol] || {};
+      const fItem = focusBySym[a.symbol] || null;
+      const inFocus = Boolean(fItem) || Boolean(a.is_resonance);
+      mergedMap[a.symbol] = {
+        symbol: a.symbol,
+        name: a.name,
+        sector: a.sector || cand.sector || (cand.stage1_raw && cand.stage1_raw.sector) || "未分类",
+        inFocus,
+        inAnomaly: true,
+        triageCode: inFocus ? (fItem ? fItem.triage_code : "kept") : "anomaly",
+        triageStatus: inFocus ? "双向共振" : "今日异动",
+        triageReason: fItem ? fItem.reason || "" : "",
+        battleCard: (fItem && fItem.battle_card) || cand.battle_card || null,
+        rehearsal: cand.operation_rehearsal || null,
+        m5: cand.m5_analysis || null,
+        shortReason: cand.short_reason || "",
+        quote: {
+          prev_close: (fItem && fItem.quote && fItem.quote.prev_close) ?? null,
+          open_price: a.open_price ?? null,
+          latest_price: a.latest_price ?? null,
+          open_pct: a.open_pct ?? null,
+          change_pct: chgVal,
+          amount_yi: a.amount_yi ?? null,
+          auction_vol_ratio_pct: a.auction_vol_ratio_pct ?? null,
+          is_sector_resonance: Boolean(a.is_sector_resonance),
+          sector_resonance_count: a.sector_resonance_count || 0,
+          turnover_pct: a.turnover_pct ?? null,
+          quote_time: a.quote_time || anomMeta.quote_time || "--",
+        },
+      };
+    });
+
+    // 若有昨日重点标的本身实时涨幅 >= 7% 但未出现在 anomalies 截断前40里，同样纳入
+    Object.values(focusBySym).forEach((it) => {
+      if (mergedMap[it.symbol]) return;
       const q = it.quote || {};
+      const chgVal = q.change_pct != null ? Number(q.change_pct) : q.open_pct != null ? Number(q.open_pct) : null;
+      if (chgVal === null || chgVal < HARD_LINE_PCT) return;
+      const cand = candMap[it.symbol] || {};
       mergedMap[it.symbol] = {
         symbol: it.symbol,
         name: it.name,
         sector: cand.sector || (cand.stage1_raw && cand.stage1_raw.sector) || "未分类",
         inFocus: true,
-        inAnomaly: Boolean(it.is_resonance),
+        inAnomaly: true,
         triageCode: it.triage_code,
-        triageStatus: it.triage_status,
+        triageStatus: "双向共振",
         triageReason: it.reason || "",
         battleCard: it.battle_card || cand.battle_card || null,
         rehearsal: cand.operation_rehearsal || null,
@@ -1042,55 +1079,28 @@
         quote: {
           prev_close: q.prev_close ?? null,
           open_price: q.open_price ?? null,
-          latest_price: q.latest_price ?? q.open_price ?? cand.latest_price ?? null,
+          latest_price: q.latest_price ?? q.open_price ?? null,
           open_pct: q.open_pct ?? null,
-          change_pct: q.change_pct ?? q.open_pct ?? cand.change_pct ?? null,
+          change_pct: chgVal,
           amount_yi: q.amount_yi ?? null,
+          auction_vol_ratio_pct: null,
+          is_sector_resonance: false,
+          sector_resonance_count: 0,
           turnover_pct: q.turnover_pct ?? null,
           quote_time: q.quote_time || anomMeta.quote_time || "--",
         },
       };
     });
 
-    anomalies.forEach((a) => {
-      if (mergedMap[a.symbol]) {
-        mergedMap[a.symbol].inAnomaly = true;
-        if (a.sector && a.sector !== "未分类") mergedMap[a.symbol].sector = a.sector;
-        if (a.change_pct != null) mergedMap[a.symbol].quote.change_pct = a.change_pct;
-        if (a.latest_price != null) mergedMap[a.symbol].quote.latest_price = a.latest_price;
-        if (a.amount_yi != null) mergedMap[a.symbol].quote.amount_yi = a.amount_yi;
-        if (a.turnover_pct != null) mergedMap[a.symbol].quote.turnover_pct = a.turnover_pct;
-      } else {
-        const cand = candMap[a.symbol] || {};
-        mergedMap[a.symbol] = {
-          symbol: a.symbol,
-          name: a.name,
-          sector: a.sector || cand.sector || "未分类",
-          inFocus: false,
-          inAnomaly: true,
-          triageCode: "anomaly",
-          triageStatus: "今日异动",
-          triageReason: "",
-          battleCard: cand.battle_card || null,
-          rehearsal: cand.operation_rehearsal || null,
-          m5: cand.m5_analysis || null,
-          shortReason: cand.short_reason || "",
-          quote: {
-            prev_close: null,
-            open_price: a.open_price ?? null,
-            latest_price: a.latest_price ?? null,
-            open_pct: a.open_pct ?? null,
-            change_pct: a.change_pct ?? null,
-            amount_yi: a.amount_yi ?? null,
-            auction_vol_ratio_pct: a.auction_vol_ratio_pct ?? null,
-            is_sector_resonance: Boolean(a.is_sector_resonance),
-            sector_resonance_count: a.sector_resonance_count || 0,
-            turnover_pct: a.turnover_pct ?? null,
-            quote_time: a.quote_time || anomMeta.quote_time || "--",
-          },
-        };
-      }
-    });
+    const secResCount = Object.values(mergedMap).filter((x) => x.quote.is_sector_resonance).length;
+    const bigCapCount = Object.values(mergedMap).filter((x) => (x.quote.amount_yi || 0) >= 10).length;
+    const actualResCount = Object.values(mergedMap).filter((x) => x.inFocus).length;
+    pillsEl.innerHTML = `
+      <span class="status-pill st-fail">硬红线 ≥+${HARD_LINE_PCT}%</span>
+      <span class="status-pill ${actualResCount > 0 ? "st-res" : ""}">双向共振 ${actualResCount}</span>
+      <span class="status-pill">板块共振 ${secResCount}</span>
+      <span class="status-pill">大额≥10亿 ${bigCapCount}</span>
+    `;
 
     // 计算标签与综合优先级权重（每项分值透明记录，界面一目了然）
     const queue = Object.values(mergedMap).map((item) => {
