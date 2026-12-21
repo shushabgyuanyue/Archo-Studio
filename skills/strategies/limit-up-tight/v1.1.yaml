@@ -1,0 +1,44 @@
+id: "limit-up-tight"
+name: "短线打板 · 涨停缩量收窄"
+version: "v1.1"
+created_at: "2026-12-16"
+description: "对照版：收紧近 5 日收窄振幅至 <= 12%、缩量比 <= 0.65、日成交额 >= 5 亿，早盘触发阈值保持 7%，用于检验过滤杂毛后的命中与分歧。"
+market_regime: "偏向中大成交容量票、过滤小票流动性噪声的分化行情"
+
+stage1_ths:
+  query: "近22个交易日有涨停，非ST，非北交所，近5日振幅小于13%，最新价大于20日均线，今日成交额大于5亿元"
+  ths_preset_name: "涨停收窄高流动性版（同花顺自然语言）"
+  max_candidates: 25
+
+stage2_rules:
+  lookback_days: 22
+  min_limit_up_pct_main: 9.8
+  min_limit_up_pct_chinext: 19.5
+  min_consolidation_days: 2
+  max_consolidation_days: 10
+  max_tight_amplitude_pct: 12.0
+  max_volume_shrink_ratio: 0.65
+  require_above_limit_up_mid: true
+  min_daily_amount_yi: 5.0
+
+intraday_rules:
+  trigger_gain_pct: 7.0
+  breakout_box_trigger: true
+  min_morning_vol_ratio_to_prev_day: 0.40
+  max_data_delay_sec: 60
+  unselected_anomaly_policy: "严格要求成交额达标（>= 5 亿）且涨幅超 7%，否则抑制提醒。"
+
+rehearsal_template:
+  - trigger: "次日早盘涨幅突破 +7.0% 且放量突破收窄箱体"
+    check: "核对前 15 分钟成交额是否 >= 昨日全天 40%（较 v1.0 更严），大单净流入是否同步"
+    no_action: "成交容量不足或冲高回落破均价线即放弃"
+  - trigger: "回踩箱体下沿缩量承接"
+    check: "核对缩量比是否维持 <= 0.65 且未破涨停中位"
+    no_action: "放量破位直接放弃"
+
+position_review_rules:
+  - "仅适用于以 v1.1 入场的新仓位；不覆盖 v1.0 旧持仓的复核规则"
+  - "核对容量承接与箱体上沿支撑"
+
+invalidation_conditions:
+  - "成交额萎缩导致全市场达标标的持续少于 2 只"

@@ -1,0 +1,40 @@
+id: "limit-up-pullback"
+name: "短线备选 · 首板分歧反包"
+version: "v1.0"
+created_at: "2026-12-12"
+description: "首板后次日分歧洗盘未破板底，第三日弱转强反包触发复看。与涨停缩量收窄独立运行，不混分。"
+market_regime: "分歧转一致、弱转强溢价较高的短线接力窗口"
+
+stage1_ths:
+  query: "2日前涨停，昨日收阴线且跌幅小于5%，非ST，非北交所，成交额大于4亿元"
+  ths_preset_name: "首板分歧反包（同花顺自然语言）"
+  max_candidates: 20
+
+stage2_rules:
+  lookback_days: 10
+  min_limit_up_pct_main: 9.8
+  min_limit_up_pct_chinext: 19.5
+  min_consolidation_days: 1
+  max_consolidation_days: 3
+  max_tight_amplitude_pct: 14.0
+  max_volume_shrink_ratio: 0.90
+  require_above_limit_up_mid: true
+  min_daily_amount_yi: 4.0
+
+intraday_rules:
+  trigger_gain_pct: 5.5
+  breakout_box_trigger: true
+  min_morning_vol_ratio_to_prev_day: 0.30
+  max_data_delay_sec: 60
+  unselected_anomaly_policy: "仅关注竞价弱转强高开 > 2% 的分歧票。"
+
+rehearsal_template:
+  - trigger: "竞价弱转强高开 > +2% 且开盘 10 分钟突破昨日阴线高点"
+    check: "核对竞价换手与开盘 5 分钟承接量"
+    no_action: "低开低走或反抽无力跌破分时均价线则放弃"
+
+position_review_rules:
+  - "独立按反包入场逻辑复核，不与旧持仓混淆"
+
+invalidation_conditions:
+  - "分歧票次日普遍核按钮、弱转强失败率过高"

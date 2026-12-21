@@ -1,0 +1,232 @@
+"""Local HTTP server for Archo Studio Web Workbench (strictly read-only market & strategy assistance)."""
+from __future__ import annotations
+
+import base64
+import json
+import mimetypes
+import urllib.parse
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict
+
+from core.config import list_strategies, load_config
+from core.pnl_log import (
+    add_operation_log,
+    add_pnl_record,
+    get_pnl_uploads_dir,
+    load_operation_logs,
+    load_pnl_records,
+    update_pnl_record,
+)
+from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
+from core.strategy_engine import run_screening_pipeline
+from core.workspace_store import load_session, remove_from_focus, save_session, update_rehearsal_branch
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+class ArchoHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def _send_json(self, data: Any, status: int = 200) -> None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path: Path) -> None:
+        if not path.exists() or not path.is_file():
+            self.send_error(404, "Not Found")
+            return
+        ctype, _ = mimetypes.guess_type(str(path))
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", f"{ctype or 'application/octet-stream'}; charset=utf-8" if (ctype or "").startswith("text/") or path.suffix in (".js", ".css", ".html") else (ctype or "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json(self) -> Dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0:
+            return {}
+        return json.loads(self.rfile.read(length).decode("utf-8"))
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        try:
+            if path in ("/", "/index.html"):
+                self._send_file(WEB_DIR / "index.html")
+                return
+            if path.startswith("/assets/"):
+                rel = path[len("/assets/"):]
+                target = (WEB_DIR / rel).resolve()
+                if WEB_DIR.resolve() not in target.parents:
+                    self.send_error(403, "Forbidden")
+                    return
+                self._send_file(target)
+                return
+            if path.startswith("/api/pnl/image/"):
+                fname = Path(path[len("/api/pnl/image/"):]).name
+                self._send_file(get_pnl_uploads_dir() / fname)
+                return
+
+            if path == "/api/session":
+                sess = load_session()
+                since_rev = qs.get("since_rev", [None])[0]
+                if since_rev is not None and str(sess.get("revision")) == str(since_rev):
+                    self._send_json({"ok": True, "unchanged": True, "revision": sess.get("revision")})
+                    return
+                self._send_json({"ok": True, "unchanged": False, "session": sess})
+                return
+
+            if path == "/api/strategies":
+                self._send_json({"ok": True, "strategies": list_strategies()})
+                return
+
+            if path == "/api/compare":
+                date = qs.get("date", ["2026-12-18"])[0]
+                rtime = qs.get("time", ["09:42:00"])[0]
+                sid = qs.get("strategy", ["limit-up-tight"])[0]
+                va = qs.get("version_a", ["v1.0"])[0]
+                vb = qs.get("version_b", ["v1.1"])[0]
+                self._send_json(compare_strategies(date, rtime, sid, va, vb))
+                return
+
+            if path == "/api/whatif":
+                date = qs.get("date", ["2026-12-18"])[0]
+                rtime = qs.get("time", ["09:42:00"])[0]
+                sid = qs.get("strategy", ["limit-up-tight"])[0]
+                ver = qs.get("version", ["v1.0"])[0]
+                param = qs.get("param", ["max_tight_amplitude_pct"])[0]
+                val = float(qs.get("value", ["12.0"])[0])
+                self._send_json(run_whatif_simulation(date, rtime, sid, ver, param, val))
+                return
+
+            if path == "/api/pnl":
+                self._send_json({
+                    "ok": True,
+                    "records": load_pnl_records(),
+                    "logs": load_operation_logs(),
+                })
+                return
+
+            self.send_error(404, "Not Found")
+        except Exception as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=500)
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        try:
+            body = self._read_json()
+
+            if path == "/api/screen":
+                sid = body.get("strategy", "limit-up-tight")
+                ver = body.get("version", "v1.0")
+                source = body.get("source", "replay")
+                date = body.get("date", "2026-12-18")
+                rtime = body.get("time", "09:42:00")
+                res = run_screening_pipeline(sid, ver, source=source, date=date, file_path=body.get("file"))
+                if source == "replay":
+                    rep = run_intraday_replay(date, rtime, sid, ver, focus_symbols=[s["symbol"] for s in res["stage2_focus"]])
+                    res["mode"] = body.get("mode", "replay")
+                    res["replay_time"] = rtime if res["mode"] == "replay" else None
+                    res["alerts"] = rep["alerts"] if res["mode"] != "premarket" else []
+                    res["new_anomalies"] = rep["new_anomalies"] if res["mode"] != "premarket" else []
+                    res["suppressed_alerts"] = rep["suppressed"]
+                    res["unverifiable_history"] = rep["unverifiable_history"]
+                else:
+                    res["mode"] = "premarket"
+                    res["replay_time"] = None
+                    res["alerts"] = []
+                    res["new_anomalies"] = []
+                    res["suppressed_alerts"] = []
+                    res["unverifiable_history"] = []
+                res["task_status"] = "一筛完成 · 二筛完成" if res["ok"] else "一筛受阻 · 未生成替代数据"
+                saved = save_session(res)
+                self._send_json({"ok": saved["ok"], "error": saved["error"], "session": saved})
+                return
+
+            if path == "/api/plan/remove":
+                saved = remove_from_focus(body["symbol"], reason=body.get("reason") or "盘前移出重点")
+                self._send_json({"ok": True, "session": saved})
+                return
+
+            if path == "/api/plan/branch":
+                saved = update_rehearsal_branch(
+                    body.get("trigger", ""),
+                    body.get("check", ""),
+                    body.get("no_action", ""),
+                    index=body.get("index"),
+                )
+                self._send_json({"ok": True, "session": saved})
+                return
+
+            if path == "/api/pnl/record":
+                screenshot_path = None
+                img_b64 = body.get("image_base64")
+                img_name = body.get("image_name") or "screenshot.png"
+                if img_b64:
+                    header, _, raw_b64 = img_b64.partition(",")
+                    payload_b64 = raw_b64 if raw_b64 else header
+                    ext = Path(img_name).suffix or ".png"
+                    tmp_path = get_pnl_uploads_dir() / f"raw_{uuid.uuid4().hex[:8]}{ext}"
+                    tmp_path.write_bytes(base64.b64decode(payload_b64))
+                    screenshot_path = str(tmp_path)
+                rec = add_pnl_record(
+                    period=body.get("period"),
+                    return_pct=body.get("return_pct"),
+                    win_loss_ratio=body.get("win_loss_ratio"),
+                    screenshot_path=screenshot_path,
+                    note=body.get("note", ""),
+                )
+                self._send_json({"ok": True, "record": rec, "records": load_pnl_records()})
+                return
+
+            if path == "/api/pnl/correct":
+                rec = update_pnl_record(
+                    body["id"],
+                    period=body.get("period"),
+                    return_pct=body.get("return_pct"),
+                    win_loss_ratio=body.get("win_loss_ratio"),
+                    note=body.get("note"),
+                )
+                self._send_json({"ok": True, "record": rec, "records": load_pnl_records()})
+                return
+
+            if path == "/api/log/add":
+                entry = add_operation_log(
+                    body.get("text", ""),
+                    symbol=body.get("symbol"),
+                    title=body.get("title"),
+                )
+                self._send_json({"ok": True, "entry": entry, "logs": load_operation_logs()})
+                return
+
+            self.send_error(404, "Not Found")
+        except Exception as exc:
+            self._send_json({"ok": False, "error": str(exc)}, status=500)
+
+
+def run_server(host: str = "127.0.0.1", port: int = 8788) -> None:
+    load_session()  # Ensure initial session exists
+    srv = ThreadingHTTPServer((host, port), ArchoHandler)
+    print(f"Archo Studio running at http://{host}:{port}", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()

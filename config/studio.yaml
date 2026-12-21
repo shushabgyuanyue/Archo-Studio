@@ -1,0 +1,26 @@
+studio:
+  name: "Archo Studio"
+  host: "127.0.0.1"
+  port: 18788
+  default_strategy: "limit-up-tight"
+  default_version: "v1.0"
+  workspace_dir: "d:/Archo Studio"
+  data_dir: "d:/Archo Studio/data"
+  skills_dir: "d:/Archo Studio/skills"
+
+ths:
+  # 同花顺只读接入模式：iwencai（问财自然语言在线筛选）/ file（同花顺客户端导出CSV/XLSX）/ replay（历史回放包）
+  default_source: "iwencai"
+  iwencai_url: "https://www.iwencai.com/unifiedwap/result"
+  kline_source: "eastmoney_public"
+  timeout_seconds: 15
+  # 严格只读，绝不接入任何交易/委托接口
+  read_only: true
+  # 遇到验证码/反爬限制时直接中止并标记「未验证」，绝不绕过
+  respect_anti_bot: true
+
+replay:
+  default_date: "2026-12-18"
+  default_time: "09:42:00"
+  compare_version_a: "v1.0"
+  compare_version_b: "v1.1"
