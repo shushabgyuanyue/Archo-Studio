@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any, Dict
 
 from core.backtest_engine import list_archives, run_strategy_backtest
+from core.multi_strategy_backtest import run_multi_strategy_backtest_comparison
 from core.studio_agent_api import get_studio_ui_snapshot, studio_set_state
-from core.config import get_data_dir, list_strategies, load_config
+from core.config import get_data_dir, list_strategies, load_config, load_strategy
 from core.pnl_log import (
     add_operation_log,
     add_pnl_record,
@@ -23,7 +24,7 @@ from core.pnl_log import (
     update_pnl_record,
 )
 from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
-from core.run_service import get_run_readonly, list_runs_readonly, search_run_candidates_readonly
+from core.run_service import get_run_readonly, list_runs_readonly, search_run_candidates_readonly, start_screening_run
 from core.strategy_engine import run_screening_pipeline
 from core.workspace_store import load_session, remove_from_focus, save_session, update_rehearsal_branch
 
@@ -137,7 +138,36 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/strategies":
-                self._send_json({"ok": True, "strategies": list_strategies()})
+                st_state = get_studio_ui_snapshot().get("state") or {}
+                self._send_json({
+                    "ok": True,
+                    "active_strategy": st_state.get("active_strategy"),
+                    "strategies": list_strategies(),
+                })
+                return
+
+            if path == "/api/strategies/detail":
+                sid = (qs.get("id", [""])[0] or "").strip()
+                ver = qs.get("version", [None])[0]
+                if not sid:
+                    self._send_json({"ok": False, "error": "缺少策略 id"}, status=400)
+                    return
+                cfg = load_strategy(sid, ver)
+                skill_p = Path(cfg["skill_md_path"]) if cfg.get("skill_md_path") else None
+                skill_md = skill_p.read_text(encoding="utf-8") if (skill_p and skill_p.exists()) else ""
+                self._send_json({
+                    "ok": True,
+                    "strategy": {
+                        "id": cfg["id"],
+                        "name": cfg.get("name") or cfg["id"],
+                        "version": cfg.get("version"),
+                        "description": cfg.get("description") or "",
+                        "market_regime": cfg.get("market_regime") or "",
+                        "stage1_ths": cfg.get("stage1_ths") or {},
+                        "stage2_rules": cfg.get("stage2_rules") or {},
+                        "skill_md": skill_md,
+                    },
+                })
                 return
 
             if path == "/api/compare":
@@ -235,6 +265,27 @@ class ArchoHandler(BaseHTTPRequestHandler):
             return
         try:
             body = self._read_json()
+
+            if path == "/api/strategy/switch":
+                sid = str(body.get("strategy_id") or "").strip()
+                ver = body.get("version") or "v1.0"
+                if not sid:
+                    self._send_json({"ok": False, "error": "缺少 strategy_id"}, status=400)
+                    return
+                # Agent-first: ONLY persist active strategy selection; actual screening is triggered by Agent reading the active Skill
+                saved = studio_set_state(active_strategy=f"{sid}@{ver}", note="UI切换当前应用策略")
+                self._send_json({
+                    "ok": True,
+                    "active_strategy": f"{sid}@{ver}",
+                    "state": saved.get("state") or saved,
+                })
+                return
+
+            if path == "/api/backtests/compare-all":
+                sample_n = int(body.get("sample_dates_count") or 18)
+                res = run_multi_strategy_backtest_comparison(sample_dates_count=sample_n, save_report=True)
+                self._send_json(res, status=200 if res.get("ok") else 400)
+                return
 
             if path == "/api/screen":
                 sid = body.get("strategy", "limit-up-tight")

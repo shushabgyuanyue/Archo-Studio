@@ -1092,50 +1092,63 @@
       }
     });
 
-    // 计算标签与综合优先级权重（标签越多、共振越强越靠前）
+    // 计算标签与综合优先级权重（每项分值透明记录，界面一目了然）
     const queue = Object.values(mergedMap).map((item) => {
       const tags = [];
+      const reasons = [];
       let score = 0;
       const isDropped = item.triageCode === "dropped";
       if (item.inFocus && item.inAnomaly && !isDropped) {
         tags.push({ text: "双向共振", cls: "tag-res" });
+        reasons.push({ label: "昨日重点 ∩ 今日异动", pts: "+240" });
         score += 240;
       }
       if (item.inFocus) {
         tags.push({ text: "昨日重点池", cls: isDropped ? "tag-muted" : "tag-focus" });
-        score += isDropped ? 10 : 140;
+        const p = isDropped ? 10 : 140;
+        reasons.push({ label: isDropped ? "昨日重点(已放弃)" : "昨日重点池", pts: `+${p}` });
+        score += p;
       }
       if (item.inAnomaly) {
         tags.push({ text: "今日异动≥7%", cls: "tag-anom" });
+        reasons.push({ label: "今日异动≥7%", pts: "+60" });
         score += 60;
       }
       if (!isDropped && item.quote.is_sector_resonance) {
         tags.push({ text: `板块共振(${item.quote.sector_resonance_count})`, cls: "tag-res" });
+        reasons.push({ label: `${item.sector}板块共振(${item.quote.sector_resonance_count}只)`, pts: "+22" });
         score += 22;
       }
       if (!isDropped && (item.quote.amount_yi || 0) >= 10) {
         tags.push({ text: "大额≥10亿", cls: "tag-cap" });
+        reasons.push({ label: `大额资金(${Number(item.quote.amount_yi).toFixed(1)}亿)`, pts: "+12" });
         score += 12;
       }
       const tailTag = getTail5mTag(item.m5);
       if (!isDropped && tailTag && tailTag.cls === "tail-up") {
         tags.push({ text: "尾盘异动", cls: "tag-anom" });
+        reasons.push({ label: "昨日尾盘抢筹", pts: "+10" });
         score += 10;
       }
       if (!isDropped && item.quote.open_pct != null && Number(item.quote.open_pct) >= 2.0) {
         tags.push({ text: "竞价强高开", cls: "tag-cap" });
+        reasons.push({ label: `竞价高开(${fmtPct(item.quote.open_pct)})`, pts: "+8" });
         score += 8;
       }
       if (isDropped) {
         tags.push({ text: "竞价放弃", cls: "tag-drop" });
       }
-      // 细粒度排序加分（涨幅 / 成交额）
-      score += Math.min(20, Math.max(-5, Number(item.quote.change_pct || 0)));
-      score += Math.min(8, Number(item.quote.amount_yi || 0) * 0.3);
-      return { ...item, tags, score, isDropped };
+      const chgPts = Math.min(20, Math.max(-5, Number(item.quote.change_pct || 0)));
+      const amtPts = Math.min(8, Number(item.quote.amount_yi || 0) * 0.3);
+      score += chgPts + amtPts;
+      if (Math.abs(chgPts) >= 0.5) {
+        reasons.push({ label: "涨跌幅加权", pts: `${chgPts >= 0 ? "+" : ""}${chgPts.toFixed(1)}` });
+      }
+      return { ...item, tags, reasons, score: Number(score.toFixed(1)), isDropped };
     });
 
     queue.sort((a, b) => b.score - a.score);
+    queue.forEach((it, i) => { it.rank = i + 1; });
     $("triageQueueMeta").textContent = `${queue.length} 只`;
 
     if (!state.selectedTriageSymbol || !mergedMap[state.selectedTriageSymbol]) {
@@ -1207,6 +1220,14 @@
         </div>
 
         <div class="td-body">
+          <!-- 推荐优先级依据条（一眼看清为什么排在第 #N 位） -->
+          <div class="td-rank-why">
+            <span class="rank-why-badge">推荐 #${cur.rank} · ${cur.score}分</span>
+            <div class="rank-why-pills">
+              ${(cur.reasons || []).map((r) => `<span class="rank-why-pill">${r.label} <b>${r.pts}</b></span>`).join("")}
+            </div>
+          </div>
+
           <!-- 实时分时/盘口快照四格 -->
           <div class="td-live-strip">
             <div class="td-stat"><span class="meta-k">开盘价 / 涨幅</span><strong>${q.open_price != null ? Number(q.open_price).toFixed(2) : "--"} <em class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</em></strong></div>
@@ -1452,52 +1473,160 @@
     $("btnBackWorkbench").addEventListener("click", () => {
       document.querySelector('[data-view="view-workbench"]').click();
     });
-    $("strategyBadge").addEventListener("click", () => {
-      if (!state.run) return;
-      const st = state.run.strategy || {};
-      const rules = st.stage2_rules || {};
-      $("stratModalCard").classList.remove("modal-wide");
-      $("stratModalTitle").textContent = `${st.name || st.id || "当前策略"} ${st.version || ""}`.trim();
-      $("stratModalBody").innerHTML = `
-        <div class="strat-steps">
-          <div class="strat-step">
-            <div class="strat-step-badge">01</div>
-            <div class="strat-step-body">
-              <div class="strat-step-title">全市场初筛（沪深主板 + 创业板，排除 ST / 科创 / 北交）</div>
-              <div class="strat-tags">
-                <span class="strat-tag">近 ${rules.lookback_days ?? 22} 个交易日精确涨停</span>
-                <span class="strat-tag">全量 4,424 只底库</span>
-              </div>
-            </div>
-          </div>
-          <div class="strat-step">
-            <div class="strat-step-badge">02</div>
-            <div class="strat-step-body">
-              <div class="strat-step-title">技术面二筛（5 项量价形态标准，全满足才进重点）</div>
-              <div class="strat-tags">
-                <span class="strat-tag">整理 ${rules.min_consolidation_days ?? 2}~${rules.max_consolidation_days ?? 12} 日</span>
-                <span class="strat-tag">近5日振幅 ≤ ${rules.max_tight_amplitude_pct ?? 15}%</span>
-                <span class="strat-tag">缩量比 ≤ ${rules.max_volume_shrink_ratio ?? 0.75}x</span>
-                <span class="strat-tag">${rules.require_above_limit_up_mid === false ? "不限中位" : "全程守住涨停实体中位"}</span>
-                <span class="strat-tag">日成交额 ≥ ${rules.min_daily_amount_yi ?? 3} 亿</span>
-              </div>
-            </div>
-          </div>
-          <div class="strat-step">
-            <div class="strat-step-badge">03</div>
-            <div class="strat-step-body">
-              <div class="strat-step-title">画线作战卡 & 次日 09:15–09:30 竞价复核</div>
-              <div class="strat-tags">
-                <span class="strat-tag">260日均线(MA20/60/120)</span>
-                <span class="strat-tag">5分钟均价线(VWAP)</span>
-                <span class="strat-tag">竞价破防守直接放弃</span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <p class="strat-foot-note">如需调整任意阈值或新增策略，直接在桌面 Agent 对话下达即可自动生成新版本，不覆盖旧版。</p>
-      `;
+    async function triggerMultiStrategyCompare(btnEl) {
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "全市场回溯对比中...";
+      }
+      try {
+        const resp = await fetch("/api/backtests/compare-all", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sample_dates_count: 18 }),
+        });
+        const res = await resp.json();
+        if (!res.ok) {
+          alert("策略回溯对比失败：" + (res.error || "未知错误"));
+          return;
+        }
+        $("strategyModal").classList.add("hidden");
+        $("btnBacktestDocs").click();
+      } catch (err) {
+        alert("回溯对比请求失败：" + err);
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = "一键策略回溯对比";
+        }
+      }
+    }
+
+    $("btnRunCompareAll").addEventListener("click", () => triggerMultiStrategyCompare($("btnRunCompareAll")));
+
+    $("strategyBadge").addEventListener("click", async () => {
+      const curSt = (state.run && state.run.strategy) || {};
+      $("stratModalCard").classList.add("modal-wide");
+      $("stratModalTitle").textContent = "策略库 · 切换与一键回溯对比";
+      $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">正在加载全部可用策略...</div>';
       $("strategyModal").classList.remove("hidden");
+      try {
+        const res = await apiGet("/api/strategies");
+        const list = (res && res.strategies) || [];
+        const activeStr = (res && res.active_strategy) || (curSt.id ? `${curSt.id}@${curSt.version || "v1.0"}` : "");
+        const activeId = activeStr.split("@")[0];
+
+        const renderStrategyModal = (curActiveId) => {
+          const cardsHtml = list
+            .map((s) => {
+              const isActive = s.id === curActiveId;
+              const rawLastV = s.latest_version || (s.versions && s.versions[s.versions.length - 1]) || "v1.0";
+              const ver = typeof rawLastV === "object" ? (rawLastV.version || "v1.0") : String(rawLastV);
+              const desc = s.description || (typeof rawLastV === "object" ? rawLastV.description : "") || "版本化策略配置";
+              return `
+                <div class="strat-switch-card${isActive ? " is-active" : ""}">
+                  <div class="ssc-main">
+                    <div class="ssc-head">
+                      <strong>${s.name || s.id}</strong>
+                      <span class="strat-tag">${s.id} · ${ver}</span>
+                      ${isActive ? '<span class="ssc-active-pill">当前应用</span>' : '<span class="ssc-standby-pill">待切换</span>'}
+                    </div>
+                    <p class="ssc-desc">${desc}</p>
+                    ${s.market_regime ? `<div class="muted-text">适用环境：${s.market_regime}</div>` : ""}
+                  </div>
+                  <div class="ssc-actions">
+                    <button type="button" class="btn btn-subtle btn-sm btn-view-strat" data-sid="${s.id}" data-ver="${ver}">查看详情</button>
+                    ${
+                      isActive
+                        ? ""
+                        : `<button type="button" class="btn btn-primary btn-sm btn-apply-strat" data-sid="${s.id}" data-ver="${ver}">设为当前</button>`
+                    }
+                  </div>
+                </div>
+                <div class="strat-detail-drawer hidden" id="sdet-${s.id}"></div>
+              `;
+            })
+            .join("");
+
+          $("stratModalBody").innerHTML = `
+            <div class="ssc-toolbar">
+              <span class="muted-text">切换仅更新当前生效策略，由桌面 Agent 读取对应 Skill 触发运行</span>
+              <button type="button" id="btnModalCompareAll" class="btn btn-primary btn-sm">一键策略回溯对比</button>
+            </div>
+            <div class="ssc-list">${cardsHtml}</div>
+          `;
+
+          $("btnModalCompareAll").addEventListener("click", () => triggerMultiStrategyCompare($("btnModalCompareAll")));
+
+          $("stratModalBody").querySelectorAll(".btn-view-strat").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const sid = btn.dataset.sid;
+              const ver = btn.dataset.ver;
+              const drawer = $(`sdet-${sid}`);
+              if (!drawer) return;
+              if (!drawer.classList.contains("hidden")) {
+                drawer.classList.add("hidden");
+                btn.textContent = "查看详情";
+                return;
+              }
+              drawer.classList.remove("hidden");
+              drawer.innerHTML = '<div class="muted-text" style="padding:10px 12px;">正在读取策略详情与 Skill 文档...</div>';
+              btn.textContent = "收起详情";
+              try {
+                const d = await apiGet(`/api/strategies/detail?id=${encodeURIComponent(sid)}&version=${encodeURIComponent(ver)}`);
+                if (!d.ok || !d.strategy) {
+                  drawer.innerHTML = '<div class="muted-text" style="padding:10px 12px;">读取详情失败</div>';
+                  return;
+                }
+                const st = d.strategy;
+                const rulesKv = Object.entries(st.stage2_rules || {})
+                  .map(([k, v]) => `<span class="strat-tag">${k}: ${v}</span>`)
+                  .join("");
+                drawer.innerHTML = `
+                  <div class="sdet-inner">
+                    <div class="sdet-sec-title">核心规则阈值（${st.id}@${st.version}）</div>
+                    <div class="strat-tags" style="margin-bottom:10px;">${rulesKv || '<span class="muted-text">无</span>'}</div>
+                    <div class="sdet-sec-title">策略 Skill 说明</div>
+                    <div class="sdet-md">${renderMarkdownLite(st.skill_md || st.description || "")}</div>
+                  </div>
+                `;
+              } catch (err) {
+                drawer.innerHTML = `<div class="muted-text" style="padding:10px 12px;">读取失败：${err}</div>`;
+              }
+            });
+          });
+
+          $("stratModalBody").querySelectorAll(".btn-apply-strat").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const sid = btn.dataset.sid;
+              const ver = btn.dataset.ver;
+              btn.disabled = true;
+              try {
+                const r = await fetch("/api/strategy/switch", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ strategy_id: sid, version: ver }),
+                });
+                const d = await r.json();
+                if (!d.ok) {
+                  alert("切换策略失败：" + (d.error || "未知错误"));
+                  btn.disabled = false;
+                  return;
+                }
+                const picked = list.find((x) => x.id === sid);
+                $("strategyBadge").textContent = `${(picked && picked.name) || sid} ${ver} ⚙`;
+                renderStrategyModal(sid);
+              } catch (err) {
+                alert("切换策略出错：" + err);
+                btn.disabled = false;
+              }
+            });
+          });
+        };
+
+        renderStrategyModal(activeId);
+      } catch (err) {
+        $("stratModalBody").innerHTML = `<div class="muted-text">加载策略列表失败：${err}</div>`;
+      }
     });
     const renderMarkdownLite = (md) => {
       // Strip YAML frontmatter if present

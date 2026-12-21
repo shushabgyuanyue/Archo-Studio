@@ -1153,6 +1153,46 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .bt-item-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .bt-item-text strong { font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--ink-primary); }
 .bt-reader-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
+.queue-rule-hint {
+  font-size: 11px; color: var(--ink-secondary); padding: 0 4px 8px;
+  border-bottom: 1px solid #e6e6e6; margin-bottom: 6px;
+}
+.td-rank-why {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; border-radius: 10px; background: #f8f8fa; border: 1px solid #ececf0;
+}
+.rank-why-badge {
+  padding: 2px 8px; border-radius: 6px; background: #1c1d20; color: #ffffff;
+  font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.rank-why-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.rank-why-pill {
+  padding: 2px 8px; border-radius: 999px; background: #ffffff; border: 1px solid #e4e4e7;
+  font-size: 11.5px; color: var(--ink-secondary); font-variant-numeric: tabular-nums;
+}
+.rank-why-pill b { color: var(--ink-primary); font-weight: 650; }
+.ssc-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.ssc-list { display: flex; flex-direction: column; gap: 10px; }
+.strat-switch-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px 14px; border: 1px solid #e6e6ea; border-radius: 12px; background: #ffffff;
+}
+.strat-switch-card.is-active { border-color: #1c1d20; background: #fafafc; box-shadow: 0 0 0 1px #1c1d20 inset; }
+.ssc-main { flex: 1; min-width: 0; }
+.ssc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; font-size: 14px; }
+.ssc-desc { margin: 0 0 4px; font-size: 12.5px; color: var(--ink-secondary); line-height: 1.5; }
+.ssc-active-pill { padding: 1px 8px; border-radius: 999px; background: #1c1d20; color: #ffffff; font-size: 11px; font-weight: 650; }
+.ssc-standby-pill { padding: 1px 8px; border-radius: 999px; background: #f2f2f5; color: #71717a; font-size: 11px; font-weight: 600; }
+.ssc-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.strat-detail-drawer {
+  margin-top: -6px; border: 1px solid #e6e6ea; border-top: 0;
+  border-radius: 0 0 12px 12px; background: #fbfbfc; padding: 12px 14px;
+}
+.sdet-sec-title { font-size: 12px; font-weight: 650; color: var(--ink-secondary); margin-bottom: 6px; }
+.sdet-md { max-height: 220px; overflow-y: auto; padding-right: 4px; }
 @media (max-width: 960px) {
   .pool-insights-grid { grid-template-columns: minmax(0, 1fr); }
 }
