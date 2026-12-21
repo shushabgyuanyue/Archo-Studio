@@ -36,49 +36,51 @@
 
   function renderTopBar() {
     const run = state.run;
-    const sel = $("runSelect");
-    const prevVal = sel.value;
-    sel.innerHTML = "";
-    if (!state.runs.length) {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = "暂无运行记录";
-      sel.appendChild(opt);
-    } else {
-      state.runs.forEach((r) => {
-        const opt = document.createElement("option");
-        opt.value = r.run_id;
-        opt.textContent = `${r.trade_date || "--"} · ${r.source_label} · ${r.run_id.slice(-6)}`;
-        sel.appendChild(opt);
-      });
-      sel.value = (run && run.run_id) || prevVal || state.runs[0].run_id;
+    const picker = $("runDatePicker");
+    // Build date -> latest run_id index (每日一筛)
+    const byDate = {};
+    state.runs.forEach((r) => {
+      if (r.trade_date && !byDate[r.trade_date]) {
+        byDate[r.trade_date] = r.run_id;
+      }
+    });
+    state.runsByDate = byDate;
+
+    if (run && run.trade_date) {
+      picker.value = run.trade_date;
+    } else if (state.runs.length && state.runs[0].trade_date) {
+      picker.value = state.runs[0].trade_date;
     }
 
     const srcEl = $("sourceBadge");
+    const stPill = $("runStatusPill");
     if (!run) {
       srcEl.classList.add("hidden");
+      stPill.classList.add("hidden");
       $("strategyBadge").textContent = "未加载运行";
-      $("dataAsOfText").textContent = "数据截至：--";
-      $("runStatusPill").textContent = "等待任务";
-      $("runStatusPill").className = "status-pill";
       return;
     }
 
-    const sm = (run.stage1 && run.stage1.source_mode) || "";
-    srcEl.className =
-      "source-badge " +
-      (sm === "iwencai_live" ? "src-live" : sm === "iwencai_import" || sm === "local_db" ? "src-import" : "src-demo");
-    srcEl.textContent = (run.stage1 && run.stage1.source_label) || "--";
+    // 隐藏常规初筛来源标注；仅当演示数据时明确提示「演示」
+    if (run.is_demo) {
+      srcEl.className = "source-badge src-demo";
+      srcEl.textContent = "演示";
+      srcEl.classList.remove("hidden");
+    } else {
+      srcEl.classList.add("hidden");
+    }
 
     const st = run.strategy || {};
     $("strategyBadge").textContent = `${st.name || st.id || "--"} ${st.version || ""}`.trim();
-    $("dataAsOfText").textContent = `数据截至：${run.data_as_of || "未获取"}`;
 
-    const stPill = $("runStatusPill");
-    stPill.textContent = run.status_label || run.status || "--";
-    stPill.className =
-      "status-pill " +
-      (run.status === "completed" ? "st-ok" : run.status === "failed" ? "st-fail" : "st-wait");
+    // 仅异常/失败时展示状态徽章，正常完成保持顶栏极简
+    if (run.status === "failed") {
+      stPill.textContent = run.status_label || "失败";
+      stPill.className = "status-pill st-fail";
+      stPill.classList.remove("hidden");
+    } else {
+      stPill.classList.add("hidden");
+    }
   }
 
   function renderFailedBanner() {
@@ -269,7 +271,6 @@
     }
     emptyRun.classList.add("hidden");
     grid.classList.remove("hidden");
-    $("runIdFoot").textContent = `run_id：${run.run_id}`;
 
     const cand = findActiveCandidate();
     if (!cand) {
@@ -338,16 +339,52 @@
     if (tr) {
       tb.classList.remove("hidden");
       tb.className = "triage-banner " + (tr.triage_code || "unverified");
-      tb.textContent = `09:15-09:30 竞价判定【${tr.triage_status}】：${tr.reason}`;
+      const q = tr.quote || {};
+      const openInfo = q.open_price ? `开盘 ${Number(q.open_price).toFixed(2)} (${fmtPct(q.open_pct)})` : "";
+      tb.innerHTML = `<strong style="font-size:13.5px;">${tr.triage_status}</strong>${openInfo ? " · " + openInfo : ""}<div style="font-size:11.5px;margin-top:2px;opacity:0.9;">${tr.reason || ""}</div>`;
     } else {
       tb.classList.add("hidden");
     }
-    if (rh) {
-      $("rhTrigger").textContent = rh.trigger_cond || "--";
-      $("rhEntry").textContent = rh.entry_zone || "--";
-      $("rhConfirm5m").textContent = rh.confirm_5m || "--";
-      $("rhNoAct").textContent = rh.no_action_or_stop || "--";
+
+    // 现价相对区间位置条（防守 — 分水岭 — 突破）
+    const gaugeBox = $("priceGaugeBox");
+    const curP = cand.latest_price ? Number(cand.latest_price) : null;
+    const stpP = bc && bc.stop_alert_price ? Number(bc.stop_alert_price) : null;
+    const supP = bc && bc.support_price ? Number(bc.support_price) : null;
+    const brkP = bc && bc.breakout_alert_price ? Number(bc.breakout_alert_price) : null;
+    if (curP && stpP && brkP && brkP > stpP) {
+      gaugeBox.classList.remove("hidden");
+      $("gaugeStopLbl").textContent = `防守 ${stpP.toFixed(2)}`;
+      $("gaugeMidLbl").textContent = supP ? `分水岭 ${supP.toFixed(2)}` : "";
+      $("gaugeBrkLbl").textContent = `突破 ${brkP.toFixed(2)}`;
+      const span = brkP - stpP;
+      const pctCur = Math.max(2, Math.min(98, ((curP - stpP) / span) * 100));
+      $("gaugeDot").style.left = `${pctCur}%`;
+      if (supP) {
+        const pctMid = Math.max(5, Math.min(95, ((supP - stpP) / span) * 100));
+        $("gaugeMidTick").style.left = `${pctMid}%`;
+        $("gaugeMidTick").classList.remove("hidden");
+      } else {
+        $("gaugeMidTick").classList.add("hidden");
+      }
+      const distStop = ((stpP - curP) / curP * 100).toFixed(1);
+      const distBrk = ((brkP - curP) / curP * 100).toFixed(1);
+      $("gaugeDistStop").textContent = `距防守 ${distStop}%`;
+      $("gaugeDistBrk").textContent = `距突破 +${Math.max(0, Number(distBrk)).toFixed(1)}%`;
+    } else {
+      gaugeBox.classList.add("hidden");
     }
+
+    // 4 行极简核对指标
+    $("rhEntry").textContent = (rh && rh.entry_zone) || "--";
+    const m5 = cand.m5_analysis;
+    if (m5 && m5.available && m5.vwap_proxy) {
+      $("rhVwap").innerHTML = `${Number(m5.vwap_proxy).toFixed(2)} <span class="vwap-tag ${m5.above_vwap ? "up" : "down"}">${m5.above_vwap ? "站上" : "跌破"}</span>`;
+    } else {
+      $("rhVwap").textContent = "未获取";
+    }
+    $("rhPattern").textContent = cand.short_reason || "--";
+    $("rhNoAct").textContent = stpP ? `破 ${stpP.toFixed(2)} 或跌破分时均价线` : ((rh && rh.no_action_or_stop) || "--");
 
     $("whyHeading").textContent = cand.decision === "入选" ? "为什么入选" : cand.decision === "排除" ? "为什么排除" : "为何待核实";
     $("whyBodyText").textContent = cand.why_included || cand.exclude_reason || cand.short_reason || "--";
@@ -620,12 +657,10 @@
         const isWb = state.view === "view-workbench";
         const isPnl = state.view === "view-pnl";
         $("sidebarWatchlist").classList.toggle("hidden", !isWb);
-        $("runSelect").classList.toggle("hidden", isPnl);
-        $("sourceBadge").classList.toggle("hidden", isPnl || !state.run);
+        $("runDatePicker").classList.toggle("hidden", isPnl);
+        $("sourceBadge").classList.toggle("hidden", isPnl || !state.run || !state.run.is_demo);
         $("strategyBadge").classList.toggle("hidden", isPnl);
-        $("dataAsOfText").classList.toggle("hidden", isPnl);
-        $("runStatusPill").classList.toggle("hidden", isPnl);
-        $("btnRefreshRun").classList.toggle("hidden", isPnl);
+        $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
         $("pageTitle").textContent = isWb ? "策略工作台" : state.view === "view-triage" ? "开盘15分检测" : "盈亏与日志";
         closeDrawers();
         if (isPnl) loadPnlReadonly();
@@ -651,8 +686,22 @@
     $("btnCloseEvidence").addEventListener("click", closeDrawers);
     $("sidebarBackdrop").addEventListener("click", closeDrawers);
 
-    $("runSelect").addEventListener("change", (e) => { if (e.target.value) loadRun(e.target.value, true); });
-    $("btnRefreshRun").addEventListener("click", () => loadRun(state.runId, false));
+    $("runDatePicker").addEventListener("change", (e) => {
+      const dt = e.target.value;
+      if (!dt) return;
+      const targetId = state.runsByDate && state.runsByDate[dt];
+      if (targetId) {
+        loadRun(targetId, true);
+      } else {
+        state.run = null;
+        renderTopBar();
+        renderWatchlist();
+        renderDetail();
+        $("emptyRunState").classList.remove("hidden");
+        $("emptyRunState").querySelector("h2").textContent = `${dt} 暂无筛选记录`;
+        $("emptyRunState").querySelector("p").textContent = "请选择有筛选记录的交易日，或在桌面 Agent 发起当日筛选。";
+      }
+    });
 
     $("watchlistSearch").addEventListener("input", (e) => {
       clearTimeout(state.searchTimer);

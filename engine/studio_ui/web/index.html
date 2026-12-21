@@ -76,20 +76,15 @@
             <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
           </button>
           <h1 id="pageTitle" class="page-title">策略工作台</h1>
-          <select id="runSelect" class="run-select" aria-label="选择已保存的运行记录"></select>
+          <input type="date" id="runDatePicker" class="date-picker" aria-label="选择交易日期" />
           <span id="sourceBadge" class="source-badge hidden">--</span>
         </div>
 
         <div class="top-right">
           <span id="strategyBadge" class="strategy-pill">未加载运行</span>
-          <span id="dataAsOfText" class="data-time">数据截至：--</span>
-          <span id="runStatusPill" class="status-pill">等待任务</span>
-          <button type="button" id="btnRefreshRun" class="btn btn-subtle btn-sm" title="只读刷新运行状态（不改缩放与滚动位置）">
-            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1.5 6"/></svg>
-            <span>刷新</span>
-          </button>
+          <span id="runStatusPill" class="status-pill hidden">--</span>
           <button type="button" id="btnToggleEvidence" class="btn btn-subtle btn-sm evidence-toggle-btn" aria-expanded="false">
-            <span>证据栏</span>
+            <span>作战卡</span>
           </button>
         </div>
       </header>
@@ -146,18 +141,12 @@
                 <p id="chartEmptySub" class="chart-empty-sub">按规则标记为「待核实」，不猜测、不用 0 替代。</p>
               </div>
             </div>
-
-            <div class="run-footnote">
-              <span id="runIdFoot">run_id：--</span>
-              <span>·</span>
-              <span>只读视图：刷新不请求外部行情、不跑回测、不写归档</span>
-            </div>
           </div>
 
-          <!-- 右侧证据栏：为什么入选 / 哪条还待核实 / 问财原始证据 -->
-          <aside id="evidenceRail" class="evidence-rail" aria-label="判断依据与问财证据">
+          <!-- 右侧核心决策卡：扫一眼看清判定、关键价位区间与核心指标 -->
+          <aside id="evidenceRail" class="evidence-rail" aria-label="作战卡与核心依据">
             <div class="rail-drawer-head">
-              <strong>判断依据与原始证据</strong>
+              <strong>作战卡</strong>
               <button type="button" id="btnCloseEvidence" class="icon-btn" aria-label="关闭抽屉">
                 <svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
               </button>
@@ -166,51 +155,74 @@
             <div class="rail-scroll" id="evidenceScroll">
               <section id="rehearsalSection" class="evidence-section hidden">
                 <div class="sec-head-row">
-                  <h3>作战卡与操作预演</h3>
+                  <h3>作战卡</h3>
                   <button type="button" id="btnCopyAlert" class="btn btn-subtle btn-xs hidden">复制预警价</button>
                 </div>
-                <div id="battleNumbers" class="battle-grid hidden">
-                  <div><span class="meta-k">突破预警价</span><strong id="bcBreakout">--</strong></div>
-                  <div><span class="meta-k">破位预警价</span><strong id="bcStop">--</strong></div>
-                  <div><span class="meta-k">前15分达标额</span><strong id="bcAmt15">--</strong></div>
-                </div>
+
+                <!-- 1. 一眼判定（保留作战 / 直接挂掉） -->
                 <div id="triageBanner" class="triage-banner hidden"></div>
-                <div class="rehearsal-card">
-                  <div><span class="meta-k">触发条件</span><span id="rhTrigger">--</span></div>
-                  <div><span class="meta-k">观察参考区</span><span id="rhEntry">--</span></div>
-                  <div><span class="meta-k">5分钟核对</span><span id="rhConfirm5m">--</span></div>
-                  <div><span class="meta-k">不做 / 防守</span><span id="rhNoAct" class="warn-ink">--</span></div>
+
+                <!-- 2. 三个大号关键数字 -->
+                <div id="battleNumbers" class="battle-grid hidden">
+                  <div><span class="meta-k">突破预警</span><strong id="bcBreakout" class="num-up">--</strong></div>
+                  <div><span class="meta-k">破位防守</span><strong id="bcStop" class="num-down">--</strong></div>
+                  <div><span class="meta-k">前15分达标</span><strong id="bcAmt15">--</strong></div>
+                </div>
+
+                <!-- 3. 现价相对区间位置条（扫一眼看买点与止损空间） -->
+                <div id="priceGaugeBox" class="price-gauge hidden">
+                  <div class="gauge-labels">
+                    <span id="gaugeStopLbl">防守 --</span>
+                    <span id="gaugeMidLbl">分水岭 --</span>
+                    <span id="gaugeBrkLbl">突破 --</span>
+                  </div>
+                  <div class="gauge-track">
+                    <div id="gaugeMidTick" class="gauge-mid-tick"></div>
+                    <div id="gaugeDot" class="gauge-dot" title="当前价"></div>
+                  </div>
+                  <div class="gauge-spaces">
+                    <span id="gaugeDistStop">距防守 --</span>
+                    <span id="gaugeDistBrk">距突破 --</span>
+                  </div>
+                </div>
+
+                <!-- 4. 4行极简核对指标（不堆段落文字） -->
+                <div class="kv-grid">
+                  <div class="kv-row"><span class="meta-k">观察区间</span><strong id="rhEntry">--</strong></div>
+                  <div class="kv-row"><span class="meta-k">5分均价线</span><strong id="rhVwap">--</strong></div>
+                  <div class="kv-row"><span class="meta-k">核心形态</span><strong id="rhPattern">--</strong></div>
+                  <div class="kv-row"><span class="meta-k">放弃红线</span><strong id="rhNoAct" class="warn-ink">--</strong></div>
                 </div>
               </section>
 
               <div id="rehearsalDivider" class="rail-divider hidden"></div>
 
-              <section class="evidence-section">
-                <h3 id="whyHeading">为什么入选</h3>
-                <p id="whyBodyText" class="evidence-text">--</p>
-                <p id="m5SummaryText" class="muted-text hidden" style="margin:0 0 8px;"></p>
-                <ul id="evidenceRefsList" class="evidence-list"></ul>
-              </section>
-
-              <div class="rail-divider"></div>
-
-              <section class="evidence-section">
-                <h3>哪条还待核实</h3>
-                <ul id="stillConfirmList" class="evidence-list"></ul>
-              </section>
-
-              <div class="rail-divider"></div>
-
-              <section class="evidence-section">
-                <h3>一筛来源与一致性</h3>
-                <div class="raw-meta-grid">
-                  <div><span class="meta-k">来源</span><span id="rawSourceVal">--</span></div>
-                  <div><span class="meta-k">查询时间</span><span id="rawTimeVal">--</span></div>
-                  <div><span class="meta-k">自建库 vs 问财对比</span><span id="rawCompareVal">未执行对比</span></div>
-                  <div><span class="meta-k">原始问句</span><span id="rawQueryVal" class="raw-query">--</span></div>
-                  <div><span class="meta-k">候选记录</span><span id="rawCandVal">--</span></div>
+              <!-- 详细文字依据与来源默认折叠，需要时点开 -->
+              <details class="evidence-fold">
+                <summary>查看详细依据与一筛来源</summary>
+                <div class="fold-body">
+                  <section class="evidence-section">
+                    <h4 id="whyHeading">为什么入选</h4>
+                    <p id="whyBodyText" class="evidence-text">--</p>
+                    <p id="m5SummaryText" class="muted-text hidden" style="margin:0 0 6px;"></p>
+                    <ul id="evidenceRefsList" class="evidence-list"></ul>
+                  </section>
+                  <section class="evidence-section" style="margin-top:10px;">
+                    <h4>待核实项</h4>
+                    <ul id="stillConfirmList" class="evidence-list"></ul>
+                  </section>
+                  <section class="evidence-section" style="margin-top:10px;">
+                    <h4>一筛来源</h4>
+                    <div class="raw-meta-grid">
+                      <div><span class="meta-k">来源</span><span id="rawSourceVal">--</span></div>
+                      <div><span class="meta-k">时间</span><span id="rawTimeVal">--</span></div>
+                      <div><span class="meta-k">对照</span><span id="rawCompareVal">--</span></div>
+                      <div><span class="meta-k">问句</span><span id="rawQueryVal" class="raw-query">--</span></div>
+                      <div><span class="meta-k">记录</span><span id="rawCandVal">--</span></div>
+                    </div>
+                  </section>
                 </div>
-              </section>
+              </details>
             </div>
           </aside>
         </div>
