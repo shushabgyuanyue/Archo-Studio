@@ -1,120 +1,194 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Archo Studio · 策略工程工作台</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Archo Studio · 策略工作台</title>
   <link rel="stylesheet" href="/assets/studio.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark">A</div>
-      <div>
-        <div class="brand-title">Archo Studio</div>
-        <div class="brand-sub">策略工程驱动 · 操作预演台</div>
+  <div id="appShell" class="app-shell">
+    <!-- 236px 浅灰可折叠单侧栏（沿用阿秋出片页视觉规范） -->
+    <aside id="sidebar" class="sidebar" aria-label="主侧栏">
+      <div class="sidebar-top">
+        <div class="studio-brand">
+          <span class="studio-logo" aria-hidden="true">
+            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-8"/><path d="M16 6h4v4"/></svg>
+          </span>
+          <span>Archo Studio</span>
+        </div>
+
+        <nav class="side-nav" aria-label="主导航">
+          <button type="button" class="side-nav-btn active" data-view="view-workbench">
+            <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 10h18M9 10v10"/></svg>
+            <span>策略工作台</span>
+          </button>
+          <button type="button" class="side-nav-btn" data-view="view-pnl">
+            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
+            <span>盈亏与日志</span>
+          </button>
+        </nav>
       </div>
-    </div>
 
-    <div class="mood-bar" id="moodBar">
-      <span class="mood-label">短线情绪</span>
-      <button class="mood-pill" data-mood="强情绪">强情绪</button>
-      <button class="mood-pill" data-mood="分歧轮动">分歧轮动</button>
-      <button class="mood-pill" data-mood="退潮冰点">退潮冰点</button>
-    </div>
+      <!-- 左侧重点名单区（按 run_id 只读展示） -->
+      <div id="sidebarWatchlist" class="sidebar-watchlist">
+        <label class="search-box">
+          <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+          <input id="watchlistSearch" type="search" placeholder="搜索代码或简称" autocomplete="off" />
+        </label>
 
-    <nav class="view-tabs">
-      <button class="tab-btn active" data-view="project">策略工程台</button>
-      <button class="tab-btn" data-view="arena">3 策略对比</button>
-    </nav>
-  </header>
+        <div class="decision-tabs" role="tablist" aria-label="候选分类">
+          <button type="button" class="d-tab active" data-decision="入选">重点 <span id="cntFocus">0</span></button>
+          <button type="button" class="d-tab" data-decision="待核实">待核实 <span id="cntUnverified">0</span></button>
+          <button type="button" class="d-tab" data-decision="排除">排除 <span id="cntExcluded">0</span></button>
+        </div>
 
-  <div class="shell">
-<aside class="project-rail">
-      <div class="rail-head">
-        <span>核心策略工程</span>
-        <span class="rail-count" id="coreCount">3 个</span>
+        <div id="watchlistScroll" class="watchlist-scroll">
+          <div id="candidateList" class="stock-list"></div>
+        </div>
+
+        <div class="sidebar-footer">
+          <span id="stage1CountText" class="muted-text">一筛候选：0 只</span>
+        </div>
       </div>
-      <div class="project-list" id="projectList"></div>
-      <div class="rail-tip" id="moodAdvice"></div>
     </aside>
-<main class="stage" id="viewProject">
-      <section class="project-bar">
-        <div class="project-title-wrap">
-          <h1 id="activeProjectTitle">--</h1>
-          <span class="project-path" id="activeProjectPath">strategies/--/strategy.md</span>
+
+    <div id="sidebarBackdrop" class="backdrop hidden" aria-hidden="true"></div>
+
+    <!-- 纯白主画布（纯只读视图：不联网、不回测、不写归档） -->
+    <main class="main-canvas">
+      <header class="top-bar">
+        <div class="top-left">
+          <button type="button" id="btnToggleSidebar" class="icon-btn" title="展开或收起侧栏" aria-label="切换侧栏">
+            <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+          </button>
+          <h1 id="pageTitle" class="page-title">策略工作台</h1>
+          <select id="runSelect" class="run-select" aria-label="选择已保存的运行记录"></select>
+          <span id="sourceBadge" class="source-badge hidden">--</span>
         </div>
-        <div class="preset-strip" id="presetStrip"></div>
+
+        <div class="top-right">
+          <span id="strategyBadge" class="strategy-pill">未加载运行</span>
+          <span id="dataAsOfText" class="data-time">数据截至：--</span>
+          <span id="runStatusPill" class="status-pill">等待任务</span>
+          <button type="button" id="btnRefreshRun" class="btn btn-subtle btn-sm" title="只读刷新运行状态（不改缩放与滚动位置）">
+            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1.5 6"/></svg>
+            <span>刷新</span>
+          </button>
+          <button type="button" id="btnToggleEvidence" class="btn btn-subtle btn-sm evidence-toggle-btn" aria-expanded="false">
+            <span>证据栏</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- 主视图：单次运行策略工作台 -->
+      <section id="view-workbench" class="view-pane active">
+        <!-- 失败提示条（问财不可用时展示失败原因，并可打开上一份成功运行，明确标出其日期与状态） -->
+        <div id="failedBanner" class="failed-banner hidden" role="alert">
+          <div class="failed-banner-text">
+            <strong id="failedBannerTitle">本次运行未取得结果</strong>
+            <span id="failedBannerError"></span>
+          </div>
+          <button type="button" id="btnOpenPrevSuccess" class="btn btn-primary btn-sm hidden">查看上一份成功结果</button>
+        </div>
+
+        <!-- 空态（尚未由桌面 Agent 发起任何运行时） -->
+        <div id="emptyRunState" class="empty-run-state hidden">
+          <h2>暂无已保存的策略运行</h2>
+          <p>请在桌面 Agent 下达任务（例如「用策略 A 跑重点名单」），完成后本页自动只读展示同一份 <code>run_id</code> 重点名单与证据。</p>
+        </div>
+
+        <div id="workbenchGrid" class="workbench-grid">
+          <!-- 中央标的图及必要标注 -->
+          <div class="chart-column">
+            <div class="stock-head">
+              <div class="stock-head-main">
+                <div class="stock-id-row">
+                  <h2 id="activeStockName" class="stock-name">--</h2>
+                  <span id="activeStockCode" class="stock-code">------</span>
+                  <span id="activeDecisionBadge" class="decision-badge">--</span>
+                </div>
+                <div class="stock-quote-row">
+                  <span id="activeStockPrice" class="stock-price">--</span>
+                  <span id="activeStockPct" class="stock-pct">--</span>
+                  <span id="activeStockTime" class="stock-time">K线截至：--</span>
+                </div>
+              </div>
+              <div class="chart-controls">
+                <span id="zoomHint" class="muted-text">滚轮缩放</span>
+                <button type="button" id="btnResetZoom" class="btn btn-subtle btn-sm">重置缩放</button>
+              </div>
+            </div>
+
+            <div class="chart-stage" id="chartStage">
+              <canvas id="mainChartCanvas"></canvas>
+              <div id="chartEmptyState" class="chart-empty hidden">
+                <p id="chartEmptyTitle" class="chart-empty-title">未获取完整 K 线数据</p>
+                <p id="chartEmptySub" class="chart-empty-sub">按规则标记为「待核实」，不猜测、不用 0 替代。</p>
+              </div>
+            </div>
+
+            <div class="run-footnote">
+              <span id="runIdFoot">run_id：--</span>
+              <span>·</span>
+              <span>只读视图：刷新不请求外部行情、不跑回测、不写归档</span>
+            </div>
+          </div>
+
+          <!-- 右侧证据栏：为什么入选 / 哪条还待核实 / 问财原始证据 -->
+          <aside id="evidenceRail" class="evidence-rail" aria-label="判断依据与问财证据">
+            <div class="rail-drawer-head">
+              <strong>判断依据与原始证据</strong>
+              <button type="button" id="btnCloseEvidence" class="icon-btn" aria-label="关闭抽屉">
+                <svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              </button>
+            </div>
+
+            <div class="rail-scroll" id="evidenceScroll">
+              <section class="evidence-section">
+                <h3 id="whyHeading">为什么入选</h3>
+                <p id="whyBodyText" class="evidence-text">--</p>
+                <ul id="evidenceRefsList" class="evidence-list"></ul>
+              </section>
+
+              <div class="rail-divider"></div>
+
+              <section class="evidence-section">
+                <h3>哪条还待核实</h3>
+                <ul id="stillConfirmList" class="evidence-list"></ul>
+              </section>
+
+              <div class="rail-divider"></div>
+
+              <section class="evidence-section">
+                <h3>问财原始证据</h3>
+                <div class="raw-meta-grid">
+                  <div><span class="meta-k">来源</span><span id="rawSourceVal">--</span></div>
+                  <div><span class="meta-k">查询时间</span><span id="rawTimeVal">--</span></div>
+                  <div><span class="meta-k">原始问句</span><span id="rawQueryVal" class="raw-query">--</span></div>
+                  <div><span class="meta-k">候选记录</span><span id="rawCandVal">--</span></div>
+                </div>
+              </section>
+            </div>
+          </aside>
+        </div>
       </section>
 
-      <div class="workspace-grid">
-        <section class="chart-card">
-          <div class="chart-head">
-            <div class="stock-meta">
-              <span class="stock-name" id="chartStockName">--</span>
-              <span class="stock-code" id="chartStockCode">------</span>
-              <span class="stock-price" id="chartStockPrice">--</span>
-              <span class="stock-pct" id="chartStockPct">--</span>
+      <!-- 轻量只读视图：盈亏与日志（本轮不扩做台账） -->
+      <section id="view-pnl" class="view-pane">
+        <div class="pnl-light-wrap">
+          <div class="pnl-header">
+            <div class="pnl-metrics">
+              <div class="pnl-stat"><span class="pnl-stat-label">收益</span><strong id="pnlReturnVal" class="pnl-stat-value">--</strong></div>
+              <div class="pnl-stat-sep"></div>
+              <div class="pnl-stat"><span class="pnl-stat-label">盈亏比</span><strong id="pnlRatioVal" class="pnl-stat-value">--</strong></div>
+              <div class="pnl-stat-sep"></div>
+              <div class="pnl-stat"><span class="pnl-stat-label">统计区间</span><span id="pnlPeriodVal" class="pnl-stat-period">--</span></div>
             </div>
-            <div class="ma-legend">
-              <span class="ma-tag ma5">MA5</span>
-              <span class="ma-tag ma10">MA10</span>
-              <span class="ma-tag ma20">MA20</span>
-              <span class="ma-tag ma60">MA60</span>
-            </div>
+            <span class="muted-text">轻量只读展示 · 录入仍由桌面 Agent 完成</span>
           </div>
-          <div class="canvas-wrap">
-            <canvas id="mainChart"></canvas>
-          </div>
-          <div class="level-cards" id="levelCards"></div>
-        </section>
-
-        <aside class="ticket-rail">
-          <div class="panel-head">
-            <span>操作预演单</span>
-            <span class="badge-soft">仅预演 · 自动判卷</span>
-          </div>
-          <div class="ticket-list" id="ticketList"></div>
-
-          <div class="panel-head" style="margin-top: 14px;">
-            <span>近期实测样本</span>
-            <span class="badge-soft" id="sampleWindow">--</span>
-          </div>
-          <div class="sample-list" id="sampleList"></div>
-        </aside>
-      </div>
-    </main>
-<main class="stage hidden" id="viewArena">
-      <section class="arena-card">
-        <div class="panel-head">
-          <span>3 核心短线策略横向对比</span>
-          <span class="badge-rec" id="arenaRecBadge">--</span>
+          <div id="operationLogList" class="operation-log-list"></div>
         </div>
-        <table class="cmp-table" id="coreCmpTable">
-          <thead>
-            <tr>
-              <th>策略工程</th>
-              <th>当前档位</th>
-              <th>信号数</th>
-              <th>T+1 冲高均值</th>
-              <th>T+1 ≥1% 概率</th>
-              <th>T+3 胜率</th>
-              <th>T+3 均收益</th>
-              <th>盈亏比</th>
-              <th>止损触发率</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </section>
-
-      <section class="arena-card">
-        <div class="panel-head">
-          <span id="presetArenaTitle">当前策略工程 · 3 档预设微调对比</span>
-          <span class="badge-rec" id="presetAdviceBadge">--</span>
-        </div>
-        <div class="preset-cards" id="presetArenaCards"></div>
       </section>
     </main>
   </div>

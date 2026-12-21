@@ -22,6 +22,7 @@ from core.pnl_log import (
     update_pnl_record,
 )
 from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
+from core.run_service import get_run_readonly, list_runs_readonly
 from core.strategy_engine import run_screening_pipeline
 from core.workspace_store import load_session, remove_from_focus, save_session, update_rehearsal_branch
 
@@ -84,6 +85,32 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 self._send_file(get_pnl_uploads_dir() / fname)
                 return
 
+            if path == "/api/runs":
+                limit = int(qs.get("limit", ["30"])[0])
+                self._send_json(list_runs_readonly(limit=limit))
+                return
+
+            if path == "/api/runs/latest":
+                res = get_run_readonly(None)
+                since = qs.get("since_updated", [None])[0]
+                run = res.get("run")
+                if since and run and str(run.get("updated_at")) == str(since):
+                    self._send_json({"ok": True, "unchanged": True, "run_id": run.get("run_id"), "updated_at": run.get("updated_at")})
+                    return
+                self._send_json(res)
+                return
+
+            if path.startswith("/api/runs/"):
+                run_id = urllib.parse.unquote(path[len("/api/runs/"):]).strip("/")
+                res = get_run_readonly(run_id)
+                since = qs.get("since_updated", [None])[0]
+                run = res.get("run")
+                if since and run and str(run.get("updated_at")) == str(since):
+                    self._send_json({"ok": True, "unchanged": True, "run_id": run.get("run_id"), "updated_at": run.get("updated_at")})
+                    return
+                self._send_json(res, status=200 if res.get("ok") else 404)
+                return
+
             if path == "/api/session":
                 sess = load_session()
                 since_rev = qs.get("since_rev", [None])[0]
@@ -134,11 +161,11 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/pnl":
-                self._send_json({
-                    "ok": True,
-                    "records": load_pnl_records(),
-                    "logs": load_operation_logs(),
-                })
+                pnl_file = get_data_dir() / "pnl" / "pnl_records.json"
+                log_file = get_data_dir() / "logs" / "operation_logs.json"
+                records = json.loads(pnl_file.read_text(encoding="utf-8")) if pnl_file.exists() else []
+                logs = json.loads(log_file.read_text(encoding="utf-8")) if log_file.exists() else []
+                self._send_json({"ok": True, "records": records, "logs": logs})
                 return
 
             self.send_error(404, "Not Found")
@@ -244,7 +271,7 @@ class ArchoHandler(BaseHTTPRequestHandler):
 
 
 def run_server(host: str = "127.0.0.1", port: int = 8788) -> None:
-    load_session()  # Ensure initial session exists
+    # Pure read-only startup: do not auto-create sessions, run backtests, or fetch market data
     srv = ThreadingHTTPServer((host, port), ArchoHandler)
     print(f"Archo Studio running at http://{host}:{port}", flush=True)
     try:

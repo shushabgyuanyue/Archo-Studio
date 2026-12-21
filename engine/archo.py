@@ -16,6 +16,13 @@ from core.backtest_engine import list_archives, run_strategy_backtest
 from core.config import fork_strategy_version, list_strategies, load_config, load_strategy
 from core.pnl_log import add_operation_log, add_pnl_record, load_operation_logs, load_pnl_records, update_pnl_record
 from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
+from core.run_service import (
+    get_run_candidate_evidence,
+    get_run_readonly,
+    list_runs_readonly,
+    start_screening_run,
+    submit_stage2_judgments,
+)
 from core.strategy_engine import run_screening_pipeline
 from core.workspace_store import load_session, remove_from_focus, save_session, update_rehearsal_branch
 
@@ -271,6 +278,52 @@ def cmd_archive(args: argparse.Namespace) -> None:
     _emit({"ok": True, "archives": list_archives()})
 
 
+def cmd_run(args: argparse.Namespace) -> None:
+    if args.action == "start":
+        res = start_screening_run(
+            strategy_id=args.strategy,
+            version=args.version,
+            source_mode=args.source_mode,
+            trade_date=args.date,
+            import_file=args.file,
+            import_text=args.text,
+            idempotency_key=args.idempotency_key,
+            auto_finalize=not args.await_agent,
+        )
+        run = res["run"]
+        _emit({
+            "ok": res["ok"],
+            "deduplicated": res.get("deduplicated", False),
+            "run_id": res["run_id"],
+            "status": run.get("status"),
+            "status_label": run.get("status_label"),
+            "error": run.get("error"),
+            "strategy": f"{run['strategy']['id']}@{run['strategy']['version']}",
+            "source_label": run["stage1"]["source_label"],
+            "data_as_of": run.get("data_as_of"),
+            "counts": run.get("counts"),
+            "focus": [
+                {"symbol": c["symbol"], "name": c["name"], "short_reason": c["short_reason"]}
+                for c in run.get("candidates", [])
+                if c["decision"] == "入选"
+            ],
+        }, exit_code=0 if res["ok"] else 1)
+    elif args.action == "candidates":
+        res = get_run_candidate_evidence(args.run_id, symbol=args.symbol)
+        _emit(res, exit_code=0 if res.get("ok") else 1)
+    elif args.action == "judge":
+        judgments = json.loads(Path(args.judgments_file).read_text(encoding="utf-8")) if args.judgments_file else json.loads(args.judgments_json)
+        res = submit_stage2_judgments(args.run_id, judgments, finalize=not args.keep_open)
+        _emit(res, exit_code=0 if res.get("ok") else 1)
+    elif args.action == "get":
+        res = get_run_readonly(args.run_id)
+        if res.get("run"):
+            res["run"] = {**res["run"], "candidates": [{k: v for k, v in c.items() if k != "bars"} for c in res["run"].get("candidates", [])]}
+        _emit(res, exit_code=0 if res.get("ok") else 1)
+    elif args.action == "list":
+        _emit(list_runs_readonly(limit=args.limit))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="archo", description="Archo Studio 确定性策略辅助 CLI 内核")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -372,6 +425,24 @@ def build_parser() -> argparse.ArgumentParser:
     arc = sub.add_parser("archive", help="查看本地轻量策略归档索引")
     arc.add_argument("action", choices=["list"], default="list", nargs="?")
     arc.set_defaults(func=cmd_archive)
+
+    rn = sub.add_parser("run", help="共用单次运行服务（与 MCP 同一条链路，按 run_id 原子保存）")
+    rn.add_argument("action", choices=["start", "candidates", "judge", "get", "list"])
+    rn.add_argument("--run-id", dest="run_id", default=None)
+    rn.add_argument("--strategy", default="limit-up-tight")
+    rn.add_argument("--version", default=None)
+    rn.add_argument("--source-mode", dest="source_mode", choices=["iwencai_live", "iwencai_import", "demo"], default="iwencai_live")
+    rn.add_argument("--date", default=None)
+    rn.add_argument("--file", default=None)
+    rn.add_argument("--text", default=None)
+    rn.add_argument("--idempotency-key", dest="idempotency_key", default=None)
+    rn.add_argument("--await-agent", dest="await_agent", action="store_true")
+    rn.add_argument("--symbol", default=None)
+    rn.add_argument("--judgments-json", dest="judgments_json", default="[]")
+    rn.add_argument("--judgments-file", dest="judgments_file", default=None)
+    rn.add_argument("--keep-open", dest="keep_open", action="store_true")
+    rn.add_argument("--limit", type=int, default=20)
+    rn.set_defaults(func=cmd_run)
 
     return p
 
