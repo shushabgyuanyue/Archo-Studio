@@ -1416,77 +1416,148 @@
       `;
       $("strategyModal").classList.remove("hidden");
     });
-    $("btnBacktestDocs").addEventListener("click", async () => {
+    const renderMarkdownLite = (md) => {
+      // Strip YAML frontmatter if present
+      const cleanMd = md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+      const lines = cleanMd.split(/\r?\n/);
+      let html = "";
+      let inTable = false;
+      let inList = false;
+      const fmtInline = (s) =>
+        s
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+          .replace(/`([^`]+)`/g, "<code>$1</code>");
+      for (const raw of lines) {
+        const ln = raw.trim();
+        if (!ln || ln === "---") {
+          if (inTable) { html += "</tbody></table></div>"; inTable = false; }
+          if (inList) { html += "</ul>"; inList = false; }
+          continue;
+        }
+        if (ln.startsWith("|") && ln.endsWith("|")) {
+          const cells = ln.slice(1, -1).split("|").map((c) => c.trim());
+          if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+          if (!inTable) {
+            if (inList) { html += "</ul>"; inList = false; }
+            html += '<div class="bt-table-wrap"><table class="bt-table"><thead><tr>' + cells.map((c) => `<th>${fmtInline(c)}</th>`).join("") + "</tr></thead><tbody>";
+            inTable = true;
+          } else {
+            html += "<tr>" + cells.map((c) => `<td>${fmtInline(c)}</td>`).join("") + "</tr>";
+          }
+          continue;
+        }
+        if (inTable) { html += "</tbody></table></div>"; inTable = false; }
+        if (ln.startsWith("### ")) { html += `<h4 class="bt-h3">${fmtInline(ln.slice(4))}</h4>`; continue; }
+        if (ln.startsWith("## ")) { html += `<h3 class="bt-h2">${fmtInline(ln.slice(3))}</h3>`; continue; }
+        if (ln.startsWith("# ")) { html += `<h2 class="bt-h1">${fmtInline(ln.slice(2))}</h2>`; continue; }
+        if (ln.startsWith("> ")) { html += `<blockquote class="bt-quote">${fmtInline(ln.slice(2))}</blockquote>`; continue; }
+        if (ln.startsWith("- ") || /^\d+\.\s/.test(ln)) {
+          if (!inList) { html += '<ul class="bt-list">'; inList = true; }
+          html += `<li>${fmtInline(ln.replace(/^(-\s|\d+\.\s)/, ""))}</li>`;
+          continue;
+        }
+        if (inList) { html += "</ul>"; inList = false; }
+        html += `<p class="bt-p">${fmtInline(ln)}</p>`;
+      }
+      if (inTable) html += "</tbody></table></div>";
+      if (inList) html += "</ul>";
+      return html;
+    };
+
+    $("btnSkillLibrary").addEventListener("click", async () => {
       $("stratModalCard").classList.add("modal-wide");
-      $("stratModalTitle").textContent = "历史回测记录与核心结论";
-      $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">正在读取回测归档...</div>';
+      $("stratModalTitle").textContent = "Skill 标准库";
+      $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">正在读取 Skill 库...</div>';
       $("strategyModal").classList.remove("hidden");
       try {
-        const res = await apiGet("/api/backtest-docs");
-        const docs = (res && res.docs) || [];
-        if (!docs.length) {
-          $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">暂无回测归档文档（在桌面 Agent 下达回测指令后自动沉淀至此）</div>';
+        const res = await apiGet("/api/skills");
+        const skills = (res && res.skills) || [];
+        if (!skills.length) {
+          $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">暂无 Skill 文档</div>';
           return;
         }
-        const renderMd = (md) => {
-          const lines = md.split(/\r?\n/);
-          let html = "";
-          let inTable = false;
-          let inList = false;
-          const fmtInline = (s) =>
-            s
-              .replace(/&/g, "&amp;")
-              .replace(/</g, "&lt;")
-              .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-              .replace(/`([^`]+)`/g, "<code>$1</code>");
-          for (const raw of lines) {
-            const ln = raw.trim();
-            if (!ln) {
-              if (inTable) { html += "</tbody></table></div>"; inTable = false; }
-              if (inList) { html += "</ul>"; inList = false; }
-              continue;
-            }
-            if (ln.startsWith("|") && ln.endsWith("|")) {
-              const cells = ln.slice(1, -1).split("|").map((c) => c.trim());
-              if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
-              if (!inTable) {
-                if (inList) { html += "</ul>"; inList = false; }
-                html += '<div class="bt-table-wrap"><table class="bt-table"><thead><tr>' + cells.map((c) => `<th>${fmtInline(c)}</th>`).join("") + "</tr></thead><tbody>";
-                inTable = true;
-              } else {
-                html += "<tr>" + cells.map((c) => `<td>${fmtInline(c)}</td>`).join("") + "</tr>";
-              }
-              continue;
-            }
-            if (inTable) { html += "</tbody></table></div>"; inTable = false; }
-            if (ln.startsWith("### ")) { html += `<h4 class="bt-h3">${fmtInline(ln.slice(4))}</h4>`; continue; }
-            if (ln.startsWith("## ")) { html += `<h3 class="bt-h2">${fmtInline(ln.slice(3))}</h3>`; continue; }
-            if (ln.startsWith("# ")) { html += `<h2 class="bt-h1">${fmtInline(ln.slice(2))}</h2>`; continue; }
-            if (ln.startsWith("> ")) { html += `<blockquote class="bt-quote">${fmtInline(ln.slice(2))}</blockquote>`; continue; }
-            if (ln.startsWith("- ") || /^\d+\.\s/.test(ln)) {
-              if (!inList) { html += '<ul class="bt-list">'; inList = true; }
-              html += `<li>${fmtInline(ln.replace(/^(-\s|\d+\.\s)/, ""))}</li>`;
-              continue;
-            }
-            if (inList) { html += "</ul>"; inList = false; }
-            html += `<p class="bt-p">${fmtInline(ln)}</p>`;
-          }
-          if (inTable) html += "</tbody></table></div>";
-          if (inList) html += "</ul>";
-          return html;
-        };
-        const tabs = docs.length > 1
-          ? `<div class="bt-doc-tabs">${docs.map((d, i) => `<button type="button" class="bt-doc-tab${i === 0 ? " active" : ""}" data-bti="${i}">${d.filename.replace(/\.md$/, "")}</button>`).join("")}</div>`
-          : "";
-        $("stratModalBody").innerHTML = `${tabs}<div id="btDocContent" class="bt-doc-content">${renderMd(docs[0].content)}</div>`;
-        $("stratModalBody").querySelectorAll(".bt-doc-tab").forEach((b) => {
-          b.addEventListener("click", () => {
-            $("stratModalBody").querySelectorAll(".bt-doc-tab").forEach((x) => x.classList.toggle("active", x === b));
-            $("btDocContent").innerHTML = renderMd(docs[Number(b.dataset.bti)].content);
+        $("stratModalBody").innerHTML = `
+          <div class="skill-lib-grid">
+            <div class="skill-lib-nav">
+              ${skills
+                .map(
+                  (sk, i) => `
+                  <button type="button" class="skill-nav-item${i === 0 ? " active" : ""}" data-ski="${i}">
+                    <span class="sk-cat">${sk.category}</span>
+                    <strong>${sk.id}</strong>
+                  </button>`
+                )
+                .join("")}
+            </div>
+            <div class="skill-lib-reader">
+              <div id="skillPathMeta" class="muted-text" style="margin-bottom:8px;">${skills[0].path}</div>
+              <div id="skillDocBody">${renderMarkdownLite(skills[0].content)}</div>
+            </div>
+          </div>
+        `;
+        $("stratModalBody").querySelectorAll(".skill-nav-item").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const sk = skills[Number(btn.dataset.ski)];
+            $("stratModalBody").querySelectorAll(".skill-nav-item").forEach((x) => x.classList.toggle("active", x === btn));
+            $("skillPathMeta").textContent = sk.path;
+            $("skillDocBody").innerHTML = renderMarkdownLite(sk.content);
           });
         });
       } catch (err) {
-        $("stratModalBody").innerHTML = `<div class="muted-text">读取回测文档失败：${err}</div>`;
+        $("stratModalBody").innerHTML = `<div class="muted-text">读取 Skill 库失败：${err}</div>`;
+      }
+    });
+
+    $("btnBackFromBacktests").addEventListener("click", () => {
+      document.querySelector('[data-view="view-workbench"]').click();
+    });
+
+    $("btnBacktestDocs").addEventListener("click", async () => {
+      state.view = "view-backtests";
+      document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === "view-backtests"));
+      document.querySelectorAll(".side-nav-btn").forEach((b) => b.classList.remove("active"));
+      $("sidebarWatchlist").classList.add("hidden");
+      $("pageTitle").textContent = "历史回测记录";
+      const listEl = $("btReportList");
+      const bodyEl = $("btReaderBody");
+      listEl.innerHTML = '<div class="muted-text" style="padding:14px;">正在读取回测归档...</div>';
+      bodyEl.innerHTML = "";
+      try {
+        const res = await apiGet("/api/backtest-docs");
+        const docs = (res && res.docs) || [];
+        $("btTotalPill").textContent = `${docs.length} 份`;
+        if (!docs.length) {
+          listEl.innerHTML = '<div class="muted-text" style="padding:14px;">暂无回测归档</div>';
+          bodyEl.innerHTML = '<div class="muted-text" style="padding:24px;">在桌面 Agent 下达回测任务后，报告将自动归档至此。</div>';
+          return;
+        }
+        const openDoc = (idx) => {
+          const d = docs[idx];
+          listEl.querySelectorAll(".bt-list-item").forEach((el, i) => el.classList.toggle("active", i === idx));
+          $("btReaderTitle").textContent = d.title;
+          $("btReaderFile").textContent = d.filename;
+          bodyEl.innerHTML = renderMarkdownLite(d.content);
+        };
+        listEl.innerHTML = docs
+          .map(
+            (d, i) => `
+            <button type="button" class="bt-list-item${i === 0 ? " active" : ""}" data-bti="${i}">
+              <span class="bt-idx">${i + 1}</span>
+              <div class="bt-item-text">
+                <strong>${d.title}</strong>
+                <span class="muted-text">${d.filename.replace(/\.md$/, "")}</span>
+              </div>
+            </button>`
+          )
+          .join("");
+        listEl.querySelectorAll(".bt-list-item").forEach((btn) => {
+          btn.addEventListener("click", () => openDoc(Number(btn.dataset.bti)));
+        });
+        openDoc(0);
+      } catch (err) {
+        bodyEl.innerHTML = `<div class="muted-text" style="padding:24px;">读取回测文档失败：${err}</div>`;
       }
     });
     $("btnCloseStratModal").addEventListener("click", () => $("strategyModal").classList.add("hidden"));

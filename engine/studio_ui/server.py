@@ -159,6 +159,26 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 self._send_json(run_whatif_simulation(date, rtime, sid, ver, param, val))
                 return
 
+            if path == "/api/skills":
+                skills_root = Path(__file__).resolve().parent.parent.parent / "skills"
+                items = []
+                if skills_root.exists() and skills_root.is_dir():
+                    for p in sorted(skills_root.rglob("SKILL.md")):
+                        rel = p.relative_to(skills_root).as_posix()
+                        text = p.read_text(encoding="utf-8")
+                        category = "策略 Skill" if rel.startswith("strategies/") else "系统 Skill"
+                        sid = p.parent.name
+                        title = next((ln.lstrip("# ").strip() for ln in text.splitlines() if ln.startswith("# ")), sid)
+                        items.append({
+                            "id": sid,
+                            "category": category,
+                            "path": f"skills/{rel}",
+                            "title": title,
+                            "content": text,
+                        })
+                self._send_json({"ok": True, "skills": items})
+                return
+
             if path == "/api/backtest-docs":
                 docs_dir = Path(__file__).resolve().parent.parent.parent / "docs" / "backtests"
                 items = []

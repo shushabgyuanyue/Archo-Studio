@@ -87,6 +87,7 @@
         </div>
 
         <div class="top-right">
+          <button type="button" id="btnSkillLibrary" class="strategy-pill strategy-btn" title="查看 Archo Studio 全部 Skill 标准文档">Skill 库</button>
           <button type="button" id="btnBacktestDocs" class="strategy-pill strategy-btn" title="查看历史回测记录与结论">回测记录</button>
           <button type="button" id="strategyBadge" class="strategy-pill strategy-btn" title="查看当前策略规则配置">未加载运行</button>
           <span id="runStatusPill" class="status-pill hidden">--</span>
@@ -288,6 +289,39 @@
               </thead>
               <tbody id="drillTableBody"></tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 独立视图：历史回测记录中心（支持多策略多期回测报告 1/2/3 列表 + 右侧详细报告与数据） -->
+      <section id="view-backtests" class="view-pane">
+        <div class="drill-wrap">
+          <div class="drill-header">
+            <div class="drill-header-left">
+              <button type="button" id="btnBackFromBacktests" class="btn btn-subtle btn-sm drill-back-btn">← 返回工作台</button>
+              <div class="drill-title-group">
+                <div class="drill-title-row">
+                  <h2>历史回测记录</h2>
+                  <span id="btTotalPill" class="drill-count-pill">0 份</span>
+                </div>
+                <span class="muted-text">按时间倒序列出所有策略回测归档，点击任意标题查看完整数据与结论</span>
+              </div>
+            </div>
+          </div>
+          <div class="bt-page-grid">
+            <div class="triage-col-card">
+              <div class="triage-col-head">
+                <strong>回测目录</strong>
+              </div>
+              <div id="btReportList" class="triage-col-body"></div>
+            </div>
+            <div class="triage-col-card bt-reader-card">
+              <div id="btReaderMeta" class="triage-col-head">
+                <strong id="btReaderTitle">请选择一份回测报告</strong>
+                <span id="btReaderFile" class="muted-text"></span>
+              </div>
+              <div id="btReaderBody" class="bt-reader-body"></div>
+            </div>
           </div>
         </div>
       </section>
