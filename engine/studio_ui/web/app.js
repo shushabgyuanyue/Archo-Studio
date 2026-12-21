@@ -224,56 +224,110 @@
       });
     }
 
-    function renderDonutSvg(container, segments, centerNum, centerSub, onSliceClick) {
-      const size = 96;
-      const cx = size / 2;
-      const cy = size / 2;
-      const r = 36;
-      const strokeW = 12;
+    function renderCalloutDonut(container, segments, centerNum, centerSub, onSliceClick) {
+      const W = 480;
+      const H = 122;
+      const cx = W / 2;
+      const cy = H / 2;
+      const r = 40;
+      const strokeW = 10;
       const circ = 2 * Math.PI * r;
       const total = segments.reduce((acc, s) => acc + (s.value || 0), 0) || 1;
-      let offset = 0;
-      const circles = segments
-        .map((seg, i) => {
-          const frac = (seg.value || 0) / total;
-          const dash = Math.max(0, frac * circ - 1.4);
-          const el = `<circle class="donut-seg" data-idx="${i}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${seg.color}" stroke-width="${strokeW}" stroke-dasharray="${dash.toFixed(2)} ${(circ - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"><title>${seg.label}：${seg.value}只 (${seg.pct}%)</title></circle>`;
-          offset += frac * circ;
-          return el;
+
+      let accVal = 0;
+      const enriched = segments.map((seg, idx) => {
+        const startFrac = accVal / total;
+        const frac = (seg.value || 0) / total;
+        const midFrac = startFrac + frac / 2;
+        accVal += seg.value || 0;
+        const midAngle = -Math.PI / 2 + midFrac * Math.PI * 2;
+        return { ...seg, idx, startFrac, frac, midAngle };
+      });
+
+      const circles = enriched
+        .map((seg) => {
+          const dash = Math.max(0, seg.frac * circ - 1.3);
+          const off = seg.startFrac * circ;
+          return `<circle class="donut-seg${seg.key ? " clickable" : ""}" data-idx="${seg.idx}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${seg.color}" stroke-width="${strokeW}" stroke-dasharray="${dash.toFixed(2)} ${(circ - dash).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"><title>${seg.label}：${seg.value}只 (${seg.pct}%)</title></circle>`;
         })
         .join("");
 
+      // Only draw clean callout leader lines for clickable named segments (max 3 right + 3 left, zero overlap)
+      const labeled = enriched.filter((s) => s.key).slice(0, 6);
+      const rightItems = [];
+      const leftItems = [];
+      labeled.forEach((s, i) => {
+        if (i < Math.ceil(labeled.length / 2)) rightItems.push(s);
+        else leftItems.push(s);
+      });
+
+      const ySlots = (n) => (n === 1 ? [cy] : n === 2 ? [34, 88] : [20, 61, 102]);
+      const callouts = [];
+
+      const buildSide = (items, isRight) => {
+        const slots = ySlots(items.length);
+        // Sort vertically by natural arc anchor y so leader lines never cross
+        const ordered = [...items].sort((a, b) => Math.sin(a.midAngle) - Math.sin(b.midAngle));
+        ordered.forEach((seg, i) => {
+          const ty = slots[i];
+          const outerR = r + strokeW / 2 + 2;
+          const ax = cx + Math.cos(seg.midAngle) * outerR;
+          const ay = cy + Math.sin(seg.midAngle) * outerR;
+          const bendX = isRight ? cx + outerR + 18 : cx - outerR - 18;
+          const endX = isRight ? cx + outerR + 40 : cx - outerR - 40;
+          const textX = isRight ? endX + 6 : endX - 6;
+          const anchor = isRight ? "start" : "end";
+          const shortLbl = seg.label.length > 8 ? seg.label.slice(0, 8) : seg.label;
+          callouts.push(`
+            <g class="callout-group" data-idx="${seg.idx}">
+              <polyline points="${ax.toFixed(1)},${ay.toFixed(1)} ${bendX.toFixed(1)},${ty.toFixed(1)} ${endX.toFixed(1)},${ty.toFixed(1)}" fill="none" stroke="#a1a1aa" stroke-width="0.9" />
+              <circle cx="${endX.toFixed(1)}" cy="${ty.toFixed(1)}" r="2.2" fill="${seg.color}" />
+              <text x="${textX.toFixed(1)}" y="${(ty - 2).toFixed(1)}" text-anchor="${anchor}" class="callout-name">${shortLbl}</text>
+              <text x="${textX.toFixed(1)}" y="${(ty + 11).toFixed(1)}" text-anchor="${anchor}" class="callout-val">${seg.value}只 · ${seg.pct}%</text>
+            </g>
+          `);
+        });
+      };
+
+      buildSide(rightItems, true);
+      buildSide(leftItems, false);
+
       container.innerHTML = `
-        <svg viewBox="0 0 ${size} ${size}" class="donut-svg" role="img" aria-label="${centerSub} ${centerNum}">
+        <svg viewBox="0 0 ${W} ${H}" class="callout-donut-svg" role="img" aria-label="${centerSub} ${centerNum}">
           <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#f0f0f3" stroke-width="${strokeW}" />
           ${circles}
-          <text x="${cx}" y="${cy - 1}" text-anchor="middle" class="donut-center-num">${centerNum}</text>
+          ${callouts.join("")}
+          <text x="${cx}" y="${cy - 2}" text-anchor="middle" class="donut-center-num">${centerNum}</text>
           <text x="${cx}" y="${cy + 13}" text-anchor="middle" class="donut-center-sub">${centerSub}</text>
         </svg>
       `;
-      container.querySelectorAll(".donut-seg").forEach((el) => {
-        el.addEventListener("click", () => {
-          const seg = segments[Number(el.dataset.idx)];
-          if (seg && seg.key && onSliceClick) onSliceClick(seg.key);
-        });
+
+      const bindClick = (el) => {
+        const seg = enriched[Number(el.dataset.idx)];
+        if (seg && seg.key && onSliceClick) onSliceClick(seg.key);
+      };
+      container.querySelectorAll(".donut-seg.clickable, .callout-group").forEach((el) => {
+        el.addEventListener("click", () => bindClick(el));
       });
     }
 
-    // 1. 近期涨停热点板块（SVG 环形饼图 + 紧凑图例，点击穿透）
-    const secPalette = ["#1c1d20", "#3b82f6", "#0d9488", "#d97706", "#8b5cf6", "#e11d48"];
+    // 黑白灰 6 阶极简色系（彻底去除杂色）
+    const monoPalette = ["#18181b", "#3f3f46", "#63636e", "#8e8e98", "#b4b4be", "#d4d4dc"];
+
+    // 1. 近期涨停热点板块（黑白灰外拉折线环形图）
     const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 6);
     const secBox = $("sectorBox");
     if (secDist.length) {
       secBox.classList.remove("hidden");
       const totalS1 = counts.stage1_candidates || 0;
-      $("cntStage1Sec").textContent = `点击扇区或板块看全部`;
+      $("cntStage1Sec").textContent = "点击扇区或标签看全部";
       const topSum = secDist.reduce((a, b) => a + b.count, 0);
       const secSegs = secDist.map((s, i) => ({
         key: s.sector,
         label: s.sector,
         value: s.count,
         pct: s.pct,
-        color: secPalette[i % secPalette.length],
+        color: monoPalette[i % monoPalette.length],
       }));
       if (totalS1 > topSum) {
         secSegs.push({
@@ -281,61 +335,30 @@
           label: "其他板块",
           value: totalS1 - topSum,
           pct: Number(((totalS1 - topSum) / Math.max(totalS1, 1) * 100).toFixed(1)),
-          color: "#e5e7eb",
+          color: "#ececf0",
         });
       }
-      renderDonutSvg($("sectorDonutWrap"), secSegs, String(totalS1), "初筛总数", (secKey) => openDrilldown("sector", secKey));
-      const secList = $("sectorList");
-      secList.innerHTML = "";
-      secDist.forEach((s, i) => {
-        const color = secPalette[i % secPalette.length];
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "donut-legend-item";
-        btn.innerHTML = `
-          <span class="bd-label-dot"><i style="background:${color}"></i><span class="pill-name">${s.sector}</span></span>
-          <span class="pill-num">${s.count}只 <small>${s.pct}%</small></span>
-        `;
-        btn.addEventListener("click", () => openDrilldown("sector", s.sector));
-        secList.appendChild(btn);
-      });
+      renderCalloutDonut($("sectorDonutWrap"), secSegs, String(totalS1), "初筛总数", (secKey) => openDrilldown("sector", secKey));
     } else {
       secBox.classList.add("hidden");
     }
 
-    // 2. 二筛排除原因（SVG 环形饼图 + 紧凑图例，点击穿透）
+    // 2. 二筛排除原因（黑白灰外拉折线环形图）
     const summary = run.stage2_summary || {};
     const bd = summary.breakdown || [];
     const bdBox = $("breakdownBox");
-    const bdPalette = ["#dc2626", "#d97706", "#2563eb", "#7c3aed", "#0d9488", "#64748b"];
     if (bd.length) {
       bdBox.classList.remove("hidden");
       const totalEx = summary.excluded_or_unverified_count || 0;
-      $("cntNonFocus").textContent = `点击看全部淘汰明细`;
+      $("cntNonFocus").textContent = "点击扇区或标签看全部";
       const bdSegs = bd.slice(0, 6).map((it, i) => ({
         key: it.reason,
         label: it.reason.replace(/（.*?）/g, ""),
         value: it.count,
         pct: it.pct_of_pool,
-        color: bdPalette[i % bdPalette.length],
+        color: monoPalette[i % monoPalette.length],
       }));
-      renderDonutSvg($("bdDonutWrap"), bdSegs, String(totalEx), "二筛排除", (reasonKey) => openDrilldown("reason", reasonKey));
-      const bdList = $("breakdownList");
-      bdList.innerHTML = "";
-      bd.slice(0, 6).forEach((it, idx) => {
-        const color = bdPalette[idx % bdPalette.length];
-        const shortName = it.reason.replace(/（.*?）/g, "");
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "donut-legend-item";
-        btn.title = `${it.reason}：${it.count}只（点击查看全部）`;
-        btn.innerHTML = `
-          <span class="bd-label-dot"><i style="background:${color}"></i><span class="pill-name">${shortName}</span></span>
-          <span class="pill-num">${it.pct_of_pool}% <small>${it.count}只</small></span>
-        `;
-        btn.addEventListener("click", () => openDrilldown("reason", it.reason));
-        bdList.appendChild(btn);
-      });
+      renderCalloutDonut($("bdDonutWrap"), bdSegs, String(totalEx), "二筛排除", (reasonKey) => openDrilldown("reason", reasonKey));
     } else {
       bdBox.classList.add("hidden");
     }

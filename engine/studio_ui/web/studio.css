@@ -672,73 +672,49 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .top-insights-bar {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  padding: 12px clamp(14px, 2vw, 28px);
+  gap: 20px;
+  padding: 10px clamp(14px, 2vw, 28px);
   border-bottom: 1px solid var(--line);
   background: #ffffff;
   flex-shrink: 0;
 }
-.donut-panel {
+.callout-donut-panel {
   display: flex;
-  align-items: center;
-  gap: 16px;
+  flex-direction: column;
   min-width: 0;
 }
-.donut-panel + .donut-panel {
+.callout-donut-panel + .callout-donut-panel {
   border-left: 1px solid var(--line);
-  padding-left: 24px;
+  padding-left: 20px;
 }
-.donut-svg-wrap {
-  width: 96px;
-  height: 96px;
-  flex-shrink: 0;
-}
-.donut-svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.donut-seg { cursor: pointer; transition: opacity .15s ease, stroke-width .15s ease; }
-.donut-seg:hover { opacity: 0.82; stroke-width: 14; }
-.donut-center-num {
-  font-size: 18px;
-  font-weight: 700;
-  fill: var(--ink-primary);
-  font-variant-numeric: tabular-nums;
-}
-.donut-center-sub {
-  font-size: 9.5px;
-  fill: var(--ink-secondary);
-}
-.donut-side { flex: 1; min-width: 0; }
-.donut-side .insight-head {
+.callout-panel-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
 }
-.donut-side .insight-head h3 { margin: 0; font-size: 13.5px; font-weight: 650; color: var(--ink-primary); }
-.donut-legend-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px 14px;
+.callout-panel-head h3 { margin: 0; font-size: 13px; font-weight: 650; color: var(--ink-primary); }
+.callout-svg-wrap { width: 100%; height: 122px; }
+.callout-donut-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.donut-seg { transition: opacity .15s ease, stroke-width .15s ease; }
+.donut-seg.clickable { cursor: pointer; }
+.donut-seg.clickable:hover { opacity: 0.78; stroke-width: 12.5; }
+.donut-center-num {
+  font-size: 18px;
+  font-weight: 700;
+  fill: #18181b;
+  font-variant-numeric: tabular-nums;
 }
-.donut-legend-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  border: 0;
-  background: transparent;
-  padding: 4px 6px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  color: var(--ink-primary);
-  cursor: pointer;
-  text-align: left;
-  min-width: 0;
-  transition: background .12s ease;
-}
-.donut-legend-item:hover { background: #f2f2f5; }
-.donut-legend-item .pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.donut-legend-item .pill-num { flex-shrink: 0; font-weight: 650; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.donut-legend-item .pill-num small { font-weight: 450; color: var(--ink-secondary); font-size: 11px; margin-left: 2px; }
+.donut-center-sub { font-size: 9.5px; fill: #71717a; }
+.callout-group { cursor: pointer; }
+.callout-group:hover .callout-name { fill: #000000; text-decoration: underline; }
+.callout-group:hover polyline { stroke: #18181b; stroke-width: 1.3; }
+.callout-name { font-size: 11.5px; font-weight: 600; fill: #27272a; }
+.callout-val { font-size: 10.5px; font-weight: 500; fill: #71717a; font-variant-numeric: tabular-nums; }
+.gauge-track { background: #e4e4e7 !important; }
+.gauge-mid-tick { background: #52525b !important; }
+.kv-row strong.warn-ink { color: #18181b !important; }
+.decision-badge.d-focus { background: #f4f4f5 !important; color: #18181b !important; border: 1px solid #e4e4e7; }
 
 /* 高质感明细穿透页 */
 .drill-wrap {

@@ -116,28 +116,22 @@
           <p>请在桌面 Agent 下达任务（例如「用策略 A 跑重点名单」），完成后本页自动只读展示同一份 <code>run_id</code> 重点名单与证据。</p>
         </div>
 
-        <!-- 顶部紧凑视觉条带：双交互式 SVG 环形图（近期涨停热点板块 + 二筛排除原因，点击扇区/图例穿透看全部） -->
+        <!-- 顶部紧凑视觉条带：黑白灰极简外拉折线环形图（近期涨停热点板块 + 二筛排除原因，点击扇区/标签穿透看全部） -->
         <div id="topInsightsBar" class="top-insights-bar hidden">
-          <section id="sectorBox" class="donut-panel hidden">
-            <div id="sectorDonutWrap" class="donut-svg-wrap"></div>
-            <div class="donut-side">
-              <div class="insight-head">
-                <h3>近期涨停热点板块</h3>
-                <span id="cntStage1Sec" class="muted-text">初筛 0 只</span>
-              </div>
-              <div id="sectorList" class="donut-legend-grid"></div>
+          <section id="sectorBox" class="callout-donut-panel hidden">
+            <div class="callout-panel-head">
+              <h3>近期涨停热点板块</h3>
+              <span id="cntStage1Sec" class="muted-text">点击扇区或标签看全部</span>
             </div>
+            <div id="sectorDonutWrap" class="callout-svg-wrap"></div>
           </section>
 
-          <section id="breakdownBox" class="donut-panel hidden">
-            <div id="bdDonutWrap" class="donut-svg-wrap"></div>
-            <div class="donut-side">
-              <div class="insight-head">
-                <h3>二筛排除原因</h3>
-                <span id="cntNonFocus" class="muted-text">0 只</span>
-              </div>
-              <div id="breakdownList" class="donut-legend-grid"></div>
+          <section id="breakdownBox" class="callout-donut-panel hidden">
+            <div class="callout-panel-head">
+              <h3>二筛排除原因</h3>
+              <span id="cntNonFocus" class="muted-text">点击扇区或标签看全部</span>
             </div>
+            <div id="bdDonutWrap" class="callout-svg-wrap"></div>
           </section>
         </div>
 
