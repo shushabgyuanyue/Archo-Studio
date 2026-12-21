@@ -4,10 +4,13 @@
 (() => {
   const $ = (id) => document.getElementById(id);
 
+  const _initParams = new URLSearchParams(window.location.search);
   const state = {
-    view: "view-workbench",
-    runId: new URLSearchParams(window.location.search).get("run_id") || null,
-    selectedDate: null,
+    view: _initParams.get("tab") || "view-workbench",
+    runId: _initParams.get("run_id") || null,
+    selectedDate: _initParams.get("date") || null,
+    calYear: null,
+    calMonth: null,
     run: null,
     runs: [],
     runsByDate: {},
@@ -19,6 +22,16 @@
     zoomBySymbol: {},
     searchTimer: null,
   };
+
+  function syncUrlState() {
+    const u = new URL(window.location.href);
+    u.searchParams.delete("run_id");
+    if (state.selectedDate) u.searchParams.set("date", state.selectedDate);
+    if (state.view && ["view-workbench", "view-triage", "view-pnl"].includes(state.view)) {
+      u.searchParams.set("tab", state.view);
+    }
+    window.history.replaceState({}, "", u.toString());
+  }
 
   function fmtPct(v) {
     if (v === null || v === undefined || Number.isNaN(Number(v))) return "未获取";
@@ -37,10 +50,48 @@
     return r.json();
   }
 
+  function renderMiniCalendar() {
+    const grid = $("calGrid");
+    if (!grid) return;
+    const activeDate = state.selectedDate || (state.availableDates[0] || "2026-12-21");
+    if (state.calYear === null || state.calMonth === null) {
+      const parts = activeDate.split("-");
+      state.calYear = Number(parts[0]) || 2026;
+      state.calMonth = (Number(parts[1]) || 12) - 1;
+    }
+    const y = state.calYear;
+    const m = state.calMonth;
+    $("calMonthLabel").textContent = `${y}年${m + 1}月`;
+
+    const firstDay = new Date(y, m, 1);
+    const startPad = (firstDay.getDay() + 6) % 7; // Monday = 0
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const validSet = new Set(state.availableDates || []);
+    const cells = [];
+    for (let i = 0; i < startPad; i++) cells.push('<span class="cal-empty"></span>');
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dtStr = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const hasData = validSet.has(dtStr);
+      const isActive = dtStr === activeDate;
+      if (hasData) {
+        cells.push(
+          `<button type="button" class="cal-day has-data${isActive ? " active" : ""}" data-dt="${dtStr}">${d}<i class="cal-dot"></i></button>`
+        );
+      } else {
+        cells.push(`<button type="button" class="cal-day disabled" disabled>${d}</button>`);
+      }
+    }
+    grid.innerHTML = cells.join("");
+    grid.querySelectorAll(".cal-day.has-data").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("datePopover").classList.add("hidden");
+        selectTradeDate(btn.dataset.dt);
+      });
+    });
+  }
+
   function renderTopBar() {
     const run = state.run;
-    const picker = $("runDatePicker");
-    // Build date -> latest run_id index (每日一筛)
     const byDate = {};
     const dates = [];
     state.runs.forEach((r) => {
@@ -49,35 +100,14 @@
         dates.push(r.trade_date);
       }
     });
-    dates.sort((a, b) => (a < b ? 1 : -1)); // newest first
+    dates.sort((a, b) => (a < b ? 1 : -1));
     state.runsByDate = byDate;
     state.availableDates = dates;
 
-    // 永远尊重用户主动选中的日期 state.selectedDate，绝不自动覆盖回旧日期
-    const activeDate = state.selectedDate || (run && run.trade_date) || dates[0] || "";
+    const activeDate = (run && run.trade_date) || state.selectedDate || dates[0] || "";
     state.selectedDate = activeDate;
     $("dateTriggerLabel").textContent = activeDate || "选择日期";
-    if (picker) picker.value = activeDate;
-
-    // 渲染浮层内「有筛选记录的日期」快捷胶囊
-    const chipsEl = $("dateChipsList");
-    if (chipsEl) {
-      chipsEl.innerHTML = dates.length
-        ? dates
-            .slice(0, 12)
-            .map(
-              (dt) =>
-                `<button type="button" class="date-chip${dt === activeDate ? " active" : ""}" data-dt="${dt}">${dt}</button>`
-            )
-            .join("")
-        : '<span class="muted-text" style="font-size:12px;">暂无历史记录</span>';
-      chipsEl.querySelectorAll(".date-chip").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          $("datePopover").classList.add("hidden");
-          selectTradeDate(btn.dataset.dt);
-        });
-      });
-    }
+    renderMiniCalendar();
 
     const idx = dates.indexOf(activeDate);
     $("btnPrevDate").disabled = !dates.length || (idx >= 0 && idx >= dates.length - 1);
@@ -92,7 +122,6 @@
       return;
     }
 
-    // 隐藏常规初筛来源标注；仅当演示数据时明确提示「演示」
     if (run.is_demo) {
       srcEl.className = "source-badge src-demo";
       srcEl.textContent = "演示";
@@ -104,7 +133,6 @@
     const st = run.strategy || {};
     $("strategyBadge").textContent = `${st.name || st.id || "--"} ${st.version || ""} ⚙`.trim();
 
-    // 仅异常/失败时展示状态徽章，正常完成保持顶栏极简
     if (run.status === "failed") {
       stPill.textContent = run.status_label || "失败";
       stPill.className = "status-pill st-fail";
@@ -116,21 +144,14 @@
 
   function selectTradeDate(dt) {
     if (!dt) return;
-    state.selectedDate = dt;
     const targetId = state.runsByDate && state.runsByDate[dt];
-    if (targetId) {
-      loadRun(targetId, true);
-    } else {
-      state.runId = null;
-      state.run = null;
-      state.selectedSymbol = null;
-      renderTopBar();
-      renderWatchlist();
-      renderDetail();
-      $("emptyRunState").classList.remove("hidden");
-      $("emptyRunState").querySelector("h2").textContent = `${dt} 暂无筛选记录`;
-      $("emptyRunState").querySelector("p").textContent = "请点上方日期切换其他已筛交易日，或在桌面 Agent 发起当日筛选。";
-    }
+    if (!targetId) return; // 无记录日期不可选
+    state.selectedDate = dt;
+    const parts = dt.split("-");
+    state.calYear = Number(parts[0]);
+    state.calMonth = Number(parts[1]) - 1;
+    syncUrlState();
+    loadRun(targetId, true);
   }
 
   function renderFailedBanner() {
@@ -203,18 +224,102 @@
       });
     }
 
-    // 二筛排除原因占比（彩色堆叠条 + 紧凑 2 列图例，点击穿透查看全部淘汰标的）
+    function renderDonutSvg(container, segments, centerNum, centerSub, onSliceClick) {
+      const size = 96;
+      const cx = size / 2;
+      const cy = size / 2;
+      const r = 36;
+      const strokeW = 12;
+      const circ = 2 * Math.PI * r;
+      const total = segments.reduce((acc, s) => acc + (s.value || 0), 0) || 1;
+      let offset = 0;
+      const circles = segments
+        .map((seg, i) => {
+          const frac = (seg.value || 0) / total;
+          const dash = Math.max(0, frac * circ - 1.4);
+          const el = `<circle class="donut-seg" data-idx="${i}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${seg.color}" stroke-width="${strokeW}" stroke-dasharray="${dash.toFixed(2)} ${(circ - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"><title>${seg.label}：${seg.value}只 (${seg.pct}%)</title></circle>`;
+          offset += frac * circ;
+          return el;
+        })
+        .join("");
+
+      container.innerHTML = `
+        <svg viewBox="0 0 ${size} ${size}" class="donut-svg" role="img" aria-label="${centerSub} ${centerNum}">
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#f0f0f3" stroke-width="${strokeW}" />
+          ${circles}
+          <text x="${cx}" y="${cy - 1}" text-anchor="middle" class="donut-center-num">${centerNum}</text>
+          <text x="${cx}" y="${cy + 13}" text-anchor="middle" class="donut-center-sub">${centerSub}</text>
+        </svg>
+      `;
+      container.querySelectorAll(".donut-seg").forEach((el) => {
+        el.addEventListener("click", () => {
+          const seg = segments[Number(el.dataset.idx)];
+          if (seg && seg.key && onSliceClick) onSliceClick(seg.key);
+        });
+      });
+    }
+
+    // 1. 近期涨停热点板块（SVG 环形饼图 + 紧凑图例，点击穿透）
+    const secPalette = ["#1c1d20", "#3b82f6", "#0d9488", "#d97706", "#8b5cf6", "#e11d48"];
+    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 6);
+    const secBox = $("sectorBox");
+    if (secDist.length) {
+      secBox.classList.remove("hidden");
+      const totalS1 = counts.stage1_candidates || 0;
+      $("cntStage1Sec").textContent = `点击扇区或板块看全部`;
+      const topSum = secDist.reduce((a, b) => a + b.count, 0);
+      const secSegs = secDist.map((s, i) => ({
+        key: s.sector,
+        label: s.sector,
+        value: s.count,
+        pct: s.pct,
+        color: secPalette[i % secPalette.length],
+      }));
+      if (totalS1 > topSum) {
+        secSegs.push({
+          key: null,
+          label: "其他板块",
+          value: totalS1 - topSum,
+          pct: Number(((totalS1 - topSum) / Math.max(totalS1, 1) * 100).toFixed(1)),
+          color: "#e5e7eb",
+        });
+      }
+      renderDonutSvg($("sectorDonutWrap"), secSegs, String(totalS1), "初筛总数", (secKey) => openDrilldown("sector", secKey));
+      const secList = $("sectorList");
+      secList.innerHTML = "";
+      secDist.forEach((s, i) => {
+        const color = secPalette[i % secPalette.length];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "donut-legend-item";
+        btn.innerHTML = `
+          <span class="bd-label-dot"><i style="background:${color}"></i><span class="pill-name">${s.sector}</span></span>
+          <span class="pill-num">${s.count}只 <small>${s.pct}%</small></span>
+        `;
+        btn.addEventListener("click", () => openDrilldown("sector", s.sector));
+        secList.appendChild(btn);
+      });
+    } else {
+      secBox.classList.add("hidden");
+    }
+
+    // 2. 二筛排除原因（SVG 环形饼图 + 紧凑图例，点击穿透）
     const summary = run.stage2_summary || {};
     const bd = summary.breakdown || [];
     const bdBox = $("breakdownBox");
-    const bdPalette = ["#4b5563", "#d97706", "#dc2626", "#2563eb", "#7c3aed", "#0d9488"];
+    const bdPalette = ["#dc2626", "#d97706", "#2563eb", "#7c3aed", "#0d9488", "#64748b"];
     if (bd.length) {
       bdBox.classList.remove("hidden");
-      $("cntNonFocus").textContent = `${summary.excluded_or_unverified_count || 0} 只`;
-      $("bdStackedBar").innerHTML = bd
-        .map((it, idx) => `<span style="width:${Math.max(2, it.pct_of_excluded || it.pct_of_pool)}%;background:${bdPalette[idx % bdPalette.length]}" title="${it.reason}: ${it.count}只 (${it.pct_of_pool}%)"></span>`)
-        .join("");
-
+      const totalEx = summary.excluded_or_unverified_count || 0;
+      $("cntNonFocus").textContent = `点击看全部淘汰明细`;
+      const bdSegs = bd.slice(0, 6).map((it, i) => ({
+        key: it.reason,
+        label: it.reason.replace(/（.*?）/g, ""),
+        value: it.count,
+        pct: it.pct_of_pool,
+        color: bdPalette[i % bdPalette.length],
+      }));
+      renderDonutSvg($("bdDonutWrap"), bdSegs, String(totalEx), "二筛排除", (reasonKey) => openDrilldown("reason", reasonKey));
       const bdList = $("breakdownList");
       bdList.innerHTML = "";
       bd.slice(0, 6).forEach((it, idx) => {
@@ -222,42 +327,17 @@
         const shortName = it.reason.replace(/（.*?）/g, "");
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "compact-pill-row";
+        btn.className = "donut-legend-item";
         btn.title = `${it.reason}：${it.count}只（点击查看全部）`;
         btn.innerHTML = `
           <span class="bd-label-dot"><i style="background:${color}"></i><span class="pill-name">${shortName}</span></span>
-          <span class="pill-num">${it.pct_of_pool}% · ${it.count}只 ›</span>
+          <span class="pill-num">${it.pct_of_pool}% <small>${it.count}只</small></span>
         `;
-        btn.addEventListener("click", () => openDrilldown("reason", it.reason, it.count));
+        btn.addEventListener("click", () => openDrilldown("reason", it.reason));
         bdList.appendChild(btn);
       });
     } else {
       bdBox.classList.add("hidden");
-    }
-
-    // 初筛热点板块分布 Top 6（2列×3行紧凑微条，一屏零滚动）
-    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 6);
-    const secBox = $("sectorBox");
-    if (secDist.length) {
-      secBox.classList.remove("hidden");
-      $("cntStage1Sec").textContent = `初筛 ${counts.stage1_candidates || 0} 只`;
-      const maxPct = Math.max(...secDist.map((x) => x.pct || 0), 1);
-      const secList = $("sectorList");
-      secList.innerHTML = "";
-      secDist.forEach((s) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "compact-sec-row";
-        btn.title = `${s.sector}：${s.count}只（点击查看全部）`;
-        btn.innerHTML = `
-          <div class="bd-top"><span>${s.sector}</span><span>${s.count}只 (${s.pct}%)</span></div>
-          <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, (s.pct / maxPct) * 100)}%;background:#1c1d20"></div></div>
-        `;
-        btn.addEventListener("click", () => openDrilldown("sector", s.sector, s.count));
-        secList.appendChild(btn);
-      });
-    } else {
-      secBox.classList.add("hidden");
     }
 
     $("topInsightsBar").classList.toggle("hidden", !bd.length && !secDist.length);
@@ -534,7 +614,11 @@
       ? `?since_updated=${encodeURIComponent(state.lastUpdatedAt)}`
       : "";
     try {
-      const res = await apiGet(target + qs);
+      let res = await apiGet(target + qs);
+      // 若旧 URL 里的 run_id 已被同日终版覆盖删除，自动平滑回退到最新有效运行，绝不留空白页
+      if (!res.ok && runId) {
+        res = await apiGet("/api/runs/latest");
+      }
       if (!res.ok || res.unchanged) return;
       const prevRunId = state.run && state.run.run_id;
       state.run = res.run || null;
@@ -543,11 +627,8 @@
       state.lastUpdatedAt = state.run ? state.run.updated_at : null;
       if (state.run) {
         state.runId = state.run.run_id;
-        const u = new URL(window.location.href);
-        if (u.searchParams.get("run_id") !== state.run.run_id) {
-          u.searchParams.set("run_id", state.run.run_id);
-          window.history.replaceState({}, "", u.toString());
-        }
+        state.selectedDate = state.run.trade_date || state.selectedDate;
+        syncUrlState();
         if (prevRunId !== state.run.run_id) state.selectedSymbol = null;
       }
       renderTopBar();
@@ -686,12 +767,14 @@
     let items = [];
     if (mode === "reason") {
       items = all.filter((c) => c.decision !== "入选" && _bucketOfReason(c) === key);
-      $("drillTitle").textContent = `二筛排除：${key}`;
-      $("drillSub").textContent = `共 ${items.length} 只股票因该原因被淘汰（支持页内搜索与点进看图）`;
+      $("drillTitle").textContent = key;
+      $("drillCountPill").textContent = `${items.length} 只`;
+      $("drillSub").textContent = `二筛按该规则淘汰的全部标的，可搜索或点击「看图」回工作台复核`;
     } else {
       items = all.filter((c) => (c.stage1_raw && c.stage1_raw.sector) === key || c.sector === key);
-      $("drillTitle").textContent = `初筛热点板块：${key}`;
-      $("drillSub").textContent = `本次初筛中属于「${key}」的全部 ${items.length} 只股票`;
+      $("drillTitle").textContent = `热点板块 · ${key}`;
+      $("drillCountPill").textContent = `${items.length} 只`;
+      $("drillSub").textContent = `本次初筛中属于「${key}」的全部标的`;
     }
     state.drillItems = items;
     $("drillFilterInput").value = "";
@@ -714,13 +797,26 @@
     list.forEach((c) => {
       const tr = document.createElement("tr");
       const badgeCls = c.decision === "入选" ? "d-focus" : c.decision === "待核实" ? "d-unverified" : "d-excluded";
+      const pctCls = pctClass(c.change_pct);
+      const rawReason = c.exclude_reason || c.short_reason || c.why_included || "--";
+      const tagsHtml = rawReason
+        .split(/[；;]/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .map((t) => `<span class="reason-tag">${t}</span>`)
+        .join("");
       tr.innerHTML = `
-        <td><strong>${c.name}</strong> <span class="muted-text">${c.symbol}</span></td>
+        <td>
+          <div class="drill-stock-cell">
+            <span class="drill-stock-name">${c.name}</span>
+            <span class="drill-stock-code">${c.symbol}</span>
+          </div>
+        </td>
         <td><span class="decision-badge ${badgeCls}">${c.decision}</span></td>
-        <td>${c.latest_price !== null && c.latest_price !== undefined ? Number(c.latest_price).toFixed(2) : "--"}</td>
-        <td class="${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</td>
-        <td class="reason-cell">${c.exclude_reason || c.short_reason || c.why_included || "--"}</td>
-        <td><button type="button" class="btn btn-subtle btn-xs" data-jump="${c.symbol}">看图</button></td>
+        <td style="text-align:right;font-weight:600;font-variant-numeric:tabular-nums;">${c.latest_price !== null && c.latest_price !== undefined ? Number(c.latest_price).toFixed(2) : "--"}</td>
+        <td style="text-align:right;"><span class="pct-pill ${pctCls}">${fmtPct(c.change_pct)}</span></td>
+        <td><div class="reason-tags-wrap">${tagsHtml || "--"}</div></td>
+        <td style="text-align:right;"><button type="button" class="drill-jump-btn" data-jump="${c.symbol}">看图 ›</button></td>
       `;
       tr.querySelector("[data-jump]").addEventListener("click", () => {
         state.selectedSymbol = c.symbol;
@@ -804,6 +900,7 @@
         $("strategyBadge").classList.toggle("hidden", isPnl);
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
         $("pageTitle").textContent = isWb ? "策略工作台" : state.view === "view-triage" ? "开盘15分检测" : "盈亏与日志";
+        syncUrlState();
         closeDrawers();
         if (isPnl) loadPnlReadonly();
         else if (state.view === "view-triage") renderTriageConsole();
@@ -834,7 +931,20 @@
 
     $("btnDateTrigger").addEventListener("click", (e) => {
       e.stopPropagation();
+      renderMiniCalendar();
       $("datePopover").classList.toggle("hidden");
+    });
+    $("calPrevMonth").addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.calMonth -= 1;
+      if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; }
+      renderMiniCalendar();
+    });
+    $("calNextMonth").addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.calMonth += 1;
+      if (state.calMonth > 11) { state.calMonth = 0; state.calYear += 1; }
+      renderMiniCalendar();
     });
     document.addEventListener("click", (e) => {
       const pop = $("datePopover");
@@ -855,10 +965,6 @@
       const idx = dates.indexOf(state.selectedDate);
       const nextDt = idx < 0 ? dates[0] : dates[Math.max(0, idx - 1)];
       if (nextDt && nextDt !== state.selectedDate) selectTradeDate(nextDt);
-    });
-    $("runDatePicker").addEventListener("change", (e) => {
-      $("datePopover").classList.add("hidden");
-      selectTradeDate(e.target.value);
     });
 
     $("watchlistSearch").addEventListener("input", (e) => {
@@ -916,22 +1022,46 @@
       if (!state.run) return;
       const st = state.run.strategy || {};
       const rules = st.stage2_rules || {};
-      const s1 = state.run.stage1 || {};
       $("stratModalTitle").textContent = `${st.name || st.id || "当前策略"} ${st.version || ""}`.trim();
-      const rows = [
-        ["策略文件", `skills/strategies/${st.id || "--"}/${st.version || "--"}.yaml`],
-        ["一筛口径", s1.query || "近22日精确涨停，沪深主板或创业板，非ST"],
-        ["涨停回看窗口", `${rules.lookback_days ?? 22} 个交易日`],
-        ["涨停后整理天数", `${rules.min_consolidation_days ?? 2} ~ ${rules.max_consolidation_days ?? 12} 日`],
-        ["近5日振幅上限", `<= ${rules.max_tight_amplitude_pct ?? 15}%`],
-        ["整理期缩量比上限", `<= ${rules.max_volume_shrink_ratio ?? 0.75}x`],
-        ["涨停实体中位防守", rules.require_above_limit_up_mid === false ? "不要求" : "必须全程守住涨停实体中位"],
-        ["最低日成交额", `>= ${rules.min_daily_amount_yi ?? 3} 亿元`],
-      ];
-      $("stratModalBody").innerHTML =
-        '<div class="kv-grid" style="margin-top:0;">' +
-        rows.map(([k, v]) => `<div class="kv-row"><span class="meta-k">${k}</span><strong style="max-width:68%;word-break:break-word;">${v}</strong></div>`).join("") +
-        '</div><p class="muted-text" style="margin:10px 0 0;font-size:12px;">策略规则统一由版本化 YAML 管理；在桌面 Agent 说「调整参数并沿用」会自动生成新版本，不覆盖旧版。</p>';
+      $("stratModalBody").innerHTML = `
+        <div class="strat-steps">
+          <div class="strat-step">
+            <div class="strat-step-badge">01</div>
+            <div class="strat-step-body">
+              <div class="strat-step-title">全市场初筛（沪深主板 + 创业板，排除 ST / 科创 / 北交）</div>
+              <div class="strat-tags">
+                <span class="strat-tag">近 ${rules.lookback_days ?? 22} 个交易日精确涨停</span>
+                <span class="strat-tag">全量 4,424 只底库</span>
+              </div>
+            </div>
+          </div>
+          <div class="strat-step">
+            <div class="strat-step-badge">02</div>
+            <div class="strat-step-body">
+              <div class="strat-step-title">技术面二筛（5 项量价形态标准，全满足才进重点）</div>
+              <div class="strat-tags">
+                <span class="strat-tag">整理 ${rules.min_consolidation_days ?? 2}~${rules.max_consolidation_days ?? 12} 日</span>
+                <span class="strat-tag">近5日振幅 ≤ ${rules.max_tight_amplitude_pct ?? 15}%</span>
+                <span class="strat-tag">缩量比 ≤ ${rules.max_volume_shrink_ratio ?? 0.75}x</span>
+                <span class="strat-tag">${rules.require_above_limit_up_mid === false ? "不限中位" : "全程守住涨停实体中位"}</span>
+                <span class="strat-tag">日成交额 ≥ ${rules.min_daily_amount_yi ?? 3} 亿</span>
+              </div>
+            </div>
+          </div>
+          <div class="strat-step">
+            <div class="strat-step-badge">03</div>
+            <div class="strat-step-body">
+              <div class="strat-step-title">画线作战卡 & 次日 09:15–09:30 竞价复核</div>
+              <div class="strat-tags">
+                <span class="strat-tag">260日均线(MA20/60/120)</span>
+                <span class="strat-tag">5分钟均价线(VWAP)</span>
+                <span class="strat-tag">竞价破防守直接放弃</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="strat-foot-note">如需调整任意阈值或新增策略，直接在桌面 Agent 对话下达即可自动生成新版本，不覆盖旧版。</p>
+      `;
       $("strategyModal").classList.remove("hidden");
     });
     $("btnCloseStratModal").addEventListener("click", () => $("strategyModal").classList.add("hidden"));
@@ -952,5 +1082,9 @@
   }
 
   bindEvents();
+  if (state.view && state.view !== "view-workbench") {
+    const navBtn = document.querySelector(`.side-nav-btn[data-view="${state.view}"]`);
+    if (navBtn) navBtn.click();
+  }
   loadRun(state.runId, true);
 })();

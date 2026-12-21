@@ -76,12 +76,15 @@
             </button>
             <button type="button" id="btnNextDate" class="date-step-btn" title="下一交易日">›</button>
             <div id="datePopover" class="date-popover hidden">
-              <div class="date-pop-head">已有筛选记录的日期</div>
-              <div id="dateChipsList" class="date-chips-list"></div>
-              <div class="date-pop-custom">
-                <span class="muted-text" style="font-size:11.5px;">或按日历选择</span>
-                <input type="date" id="runDatePicker" class="date-picker" aria-label="选择任意交易日期" />
+              <div class="cal-head">
+                <button type="button" id="calPrevMonth" class="cal-nav-btn" aria-label="上个月">‹</button>
+                <strong id="calMonthLabel">--</strong>
+                <button type="button" id="calNextMonth" class="cal-nav-btn" aria-label="下个月">›</button>
               </div>
+              <div class="cal-weekdays">
+                <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+              </div>
+              <div id="calGrid" class="cal-grid"></div>
             </div>
           </div>
           <span id="sourceBadge" class="source-badge hidden">--</span>
@@ -113,23 +116,28 @@
           <p>请在桌面 Agent 下达任务（例如「用策略 A 跑重点名单」），完成后本页自动只读展示同一份 <code>run_id</code> 重点名单与证据。</p>
         </div>
 
-        <!-- 顶部紧凑视觉条带：初筛热点板块 + 二筛排除原因（一屏零滚动，点击穿透看全部） -->
+        <!-- 顶部紧凑视觉条带：双交互式 SVG 环形图（近期涨停热点板块 + 二筛排除原因，点击扇区/图例穿透看全部） -->
         <div id="topInsightsBar" class="top-insights-bar hidden">
-          <section id="sectorBox" class="top-insight-card hidden">
-            <div class="insight-head">
-              <h3>近期涨停热点板块</h3>
-              <span id="cntStage1Sec" class="muted-text">0 只</span>
+          <section id="sectorBox" class="donut-panel hidden">
+            <div id="sectorDonutWrap" class="donut-svg-wrap"></div>
+            <div class="donut-side">
+              <div class="insight-head">
+                <h3>近期涨停热点板块</h3>
+                <span id="cntStage1Sec" class="muted-text">初筛 0 只</span>
+              </div>
+              <div id="sectorList" class="donut-legend-grid"></div>
             </div>
-            <div id="sectorList" class="compact-2col-grid"></div>
           </section>
 
-          <section id="breakdownBox" class="top-insight-card hidden">
-            <div class="insight-head">
-              <h3>二筛排除原因（点击看全部）</h3>
-              <span id="cntNonFocus" class="muted-text">0 只</span>
+          <section id="breakdownBox" class="donut-panel hidden">
+            <div id="bdDonutWrap" class="donut-svg-wrap"></div>
+            <div class="donut-side">
+              <div class="insight-head">
+                <h3>二筛排除原因</h3>
+                <span id="cntNonFocus" class="muted-text">0 只</span>
+              </div>
+              <div id="breakdownList" class="donut-legend-grid"></div>
             </div>
-            <div id="bdStackedBar" class="bd-stacked-bar"></div>
-            <div id="breakdownList" class="compact-2col-grid"></div>
           </section>
         </div>
 
@@ -261,27 +269,33 @@
 
       <!-- 视图 2：开盘前 15 分钟检测台（09:15-09:30 竞价列表对比，不合适直接挂掉） -->
       <section id="view-drilldown" class="view-pane">
-        <div class="triage-console-wrap">
-          <div class="triage-console-head">
-            <div style="display:flex;align-items:center;gap:12px;">
-              <button type="button" id="btnBackWorkbench" class="btn btn-subtle btn-sm">← 返回工作台</button>
-              <div>
-                <h2 id="drillTitle" style="margin:0;font-size:17px;">明细列表</h2>
+        <div class="drill-wrap">
+          <div class="drill-header">
+            <div class="drill-header-left">
+              <button type="button" id="btnBackWorkbench" class="btn btn-subtle btn-sm drill-back-btn">← 返回工作台</button>
+              <div class="drill-title-group">
+                <div class="drill-title-row">
+                  <h2 id="drillTitle">明细列表</h2>
+                  <span id="drillCountPill" class="drill-count-pill">0 只</span>
+                </div>
                 <span id="drillSub" class="muted-text">--</span>
               </div>
             </div>
-            <input id="drillFilterInput" type="search" class="date-picker" style="width:200px;cursor:text;" placeholder="页内筛选代码或简称" autocomplete="off" />
+            <label class="search-box drill-search">
+              <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+              <input id="drillFilterInput" type="search" placeholder="筛选代码或简称" autocomplete="off" />
+            </label>
           </div>
-          <div class="triage-table-wrap">
-            <table class="triage-table">
+          <div class="drill-table-card">
+            <table class="drill-table">
               <thead>
                 <tr>
-                  <th>标的</th>
-                  <th>状态</th>
-                  <th>最新价</th>
-                  <th>涨跌幅</th>
-                  <th>具体原因 / 依据</th>
-                  <th>操作</th>
+                  <th style="width:170px;">标的</th>
+                  <th style="width:86px;">状态</th>
+                  <th style="width:92px;text-align:right;">最新价</th>
+                  <th style="width:104px;text-align:right;">涨跌幅</th>
+                  <th>淘汰依据 / 核心结构</th>
+                  <th style="width:92px;text-align:right;">操作</th>
                 </tr>
               </thead>
               <tbody id="drillTableBody"></tbody>
