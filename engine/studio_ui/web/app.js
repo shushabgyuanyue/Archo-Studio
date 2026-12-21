@@ -7,8 +7,11 @@
   const state = {
     view: "view-workbench",
     runId: new URLSearchParams(window.location.search).get("run_id") || null,
+    selectedDate: null,
     run: null,
     runs: [],
+    runsByDate: {},
+    availableDates: [],
     previousSuccess: null,
     lastUpdatedAt: null,
     selectedSymbol: null,
@@ -39,18 +42,46 @@
     const picker = $("runDatePicker");
     // Build date -> latest run_id index (每日一筛)
     const byDate = {};
+    const dates = [];
     state.runs.forEach((r) => {
       if (r.trade_date && !byDate[r.trade_date]) {
         byDate[r.trade_date] = r.run_id;
+        dates.push(r.trade_date);
       }
     });
+    dates.sort((a, b) => (a < b ? 1 : -1)); // newest first
     state.runsByDate = byDate;
+    state.availableDates = dates;
 
-    if (run && run.trade_date) {
-      picker.value = run.trade_date;
-    } else if (state.runs.length && state.runs[0].trade_date) {
-      picker.value = state.runs[0].trade_date;
+    // 永远尊重用户主动选中的日期 state.selectedDate，绝不自动覆盖回旧日期
+    const activeDate = state.selectedDate || (run && run.trade_date) || dates[0] || "";
+    state.selectedDate = activeDate;
+    $("dateTriggerLabel").textContent = activeDate || "选择日期";
+    if (picker) picker.value = activeDate;
+
+    // 渲染浮层内「有筛选记录的日期」快捷胶囊
+    const chipsEl = $("dateChipsList");
+    if (chipsEl) {
+      chipsEl.innerHTML = dates.length
+        ? dates
+            .slice(0, 12)
+            .map(
+              (dt) =>
+                `<button type="button" class="date-chip${dt === activeDate ? " active" : ""}" data-dt="${dt}">${dt}</button>`
+            )
+            .join("")
+        : '<span class="muted-text" style="font-size:12px;">暂无历史记录</span>';
+      chipsEl.querySelectorAll(".date-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          $("datePopover").classList.add("hidden");
+          selectTradeDate(btn.dataset.dt);
+        });
+      });
     }
+
+    const idx = dates.indexOf(activeDate);
+    $("btnPrevDate").disabled = !dates.length || (idx >= 0 && idx >= dates.length - 1);
+    $("btnNextDate").disabled = !dates.length || (idx >= 0 && idx <= 0);
 
     const srcEl = $("sourceBadge");
     const stPill = $("runStatusPill");
@@ -80,6 +111,25 @@
       stPill.classList.remove("hidden");
     } else {
       stPill.classList.add("hidden");
+    }
+  }
+
+  function selectTradeDate(dt) {
+    if (!dt) return;
+    state.selectedDate = dt;
+    const targetId = state.runsByDate && state.runsByDate[dt];
+    if (targetId) {
+      loadRun(targetId, true);
+    } else {
+      state.runId = null;
+      state.run = null;
+      state.selectedSymbol = null;
+      renderTopBar();
+      renderWatchlist();
+      renderDetail();
+      $("emptyRunState").classList.remove("hidden");
+      $("emptyRunState").querySelector("h2").textContent = `${dt} 暂无筛选记录`;
+      $("emptyRunState").querySelector("p").textContent = "请点上方日期切换其他已筛交易日，或在桌面 Agent 发起当日筛选。";
     }
   }
 
@@ -115,7 +165,9 @@
     if (!run) {
       $("cntFocus").textContent = "0";
       $("stage1CountText").textContent = "一筛候选：0 只";
+      $("topInsightsBar").classList.add("hidden");
       $("breakdownBox").classList.add("hidden");
+      $("sectorBox").classList.add("hidden");
       return;
     }
 
@@ -128,13 +180,9 @@
       listEl.innerHTML = `<div class="muted-text" style="padding:8px 4px;">本次运行暂无入选重点标的</div>`;
     } else {
       focusItems.forEach((c) => {
-        const tr = c.triage || null;
-        const isDropped = tr && tr.triage_code === "dropped";
-        const shortTag = tr ? (tr.triage_code === "kept" ? "保留" : tr.triage_code === "dropped" ? "挂掉" : "待核") : "";
-        const chip = shortTag ? `<span class="triage-chip ${tr.triage_code}" style="margin-left:0;margin-right:4px;">${shortTag}</span>` : "";
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "") + (isDropped ? " is-dropped" : "");
+        btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "");
         btn.innerHTML = `
           <div class="stock-row-top">
             <span class="stock-row-left">
@@ -143,7 +191,7 @@
             </span>
             <span class="stock-row-pct ${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</span>
           </div>
-          <div class="stock-row-reason">${chip}${(tr && tr.reason) || c.short_reason || ""}</div>
+          <div class="stock-row-reason">${c.short_reason || ""}</div>
         `;
         btn.addEventListener("click", () => {
           state.selectedSymbol = c.symbol;
@@ -155,7 +203,7 @@
       });
     }
 
-    // 二筛排除原因占比（彩色堆叠条 + 点击穿透查看具体淘汰标的）
+    // 二筛排除原因占比（彩色堆叠条 + 紧凑 2 列图例，点击穿透查看全部淘汰标的）
     const summary = run.stage2_summary || {};
     const bd = summary.breakdown || [];
     const bdBox = $("breakdownBox");
@@ -169,17 +217,16 @@
 
       const bdList = $("breakdownList");
       bdList.innerHTML = "";
-      bd.forEach((it, idx) => {
+      bd.slice(0, 6).forEach((it, idx) => {
         const color = bdPalette[idx % bdPalette.length];
+        const shortName = it.reason.replace(/（.*?）/g, "");
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "bd-click-row";
+        btn.className = "compact-pill-row";
+        btn.title = `${it.reason}：${it.count}只（点击查看全部）`;
         btn.innerHTML = `
-          <div class="bd-top">
-            <span class="bd-label-dot"><i style="background:${color}"></i>${it.reason}</span>
-            <span>${it.pct_of_pool}% (${it.count}只) ›</span>
-          </div>
-          <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, it.pct_of_pool)}%;background:${color}"></div></div>
+          <span class="bd-label-dot"><i style="background:${color}"></i><span class="pill-name">${shortName}</span></span>
+          <span class="pill-num">${it.pct_of_pool}% · ${it.count}只 ›</span>
         `;
         btn.addEventListener("click", () => openDrilldown("reason", it.reason, it.count));
         bdList.appendChild(btn);
@@ -188,21 +235,22 @@
       bdBox.classList.add("hidden");
     }
 
-    // 初筛热点板块分布 Top 8（主画布核心看板，点击看该板块全部标的）
-    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 8);
+    // 初筛热点板块分布 Top 6（2列×3行紧凑微条，一屏零滚动）
+    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 6);
     const secBox = $("sectorBox");
     if (secDist.length) {
       secBox.classList.remove("hidden");
-      $("cntStage1Sec").textContent = `${counts.stage1_candidates || 0} 只`;
+      $("cntStage1Sec").textContent = `初筛 ${counts.stage1_candidates || 0} 只`;
       const maxPct = Math.max(...secDist.map((x) => x.pct || 0), 1);
       const secList = $("sectorList");
       secList.innerHTML = "";
       secDist.forEach((s) => {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "bd-click-row";
+        btn.className = "compact-sec-row";
+        btn.title = `${s.sector}：${s.count}只（点击查看全部）`;
         btn.innerHTML = `
-          <div class="bd-top"><span>${s.sector}</span><span>${s.count}只 (${s.pct}%) ›</span></div>
+          <div class="bd-top"><span>${s.sector}</span><span>${s.count}只 (${s.pct}%)</span></div>
           <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, (s.pct / maxPct) * 100)}%;background:#1c1d20"></div></div>
         `;
         btn.addEventListener("click", () => openDrilldown("sector", s.sector, s.count));
@@ -211,6 +259,8 @@
     } else {
       secBox.classList.add("hidden");
     }
+
+    $("topInsightsBar").classList.toggle("hidden", !bd.length && !secDist.length);
 
     scrollEl.scrollTop = prevScroll;
   }
@@ -372,16 +422,9 @@
       bn.classList.add("hidden");
       copyBtn.classList.add("hidden");
     }
+    // 策略工作台专注盘前准备，不展示开盘15分竞价判定（竞价结果仅在「开盘15分检测」页查看）
     const tb = $("triageBanner");
-    if (tr) {
-      tb.classList.remove("hidden");
-      tb.className = "triage-banner " + (tr.triage_code || "unverified");
-      const q = tr.quote || {};
-      const openInfo = q.open_price ? `开盘 ${Number(q.open_price).toFixed(2)} (${fmtPct(q.open_pct)})` : "";
-      tb.innerHTML = `<strong style="font-size:13.5px;">${tr.triage_status}</strong>${openInfo ? " · " + openInfo : ""}<div style="font-size:11.5px;margin-top:2px;opacity:0.9;">${tr.reason || ""}</div>`;
-    } else {
-      tb.classList.add("hidden");
-    }
+    if (tb) tb.classList.add("hidden");
 
     // 现价相对区间位置条（防守 — 分水岭 — 突破）
     const gaugeBox = $("priceGaugeBox");
@@ -756,7 +799,7 @@
         const isWb = state.view === "view-workbench";
         const isPnl = state.view === "view-pnl";
         $("sidebarWatchlist").classList.toggle("hidden", !isWb);
-        $("runDatePicker").classList.toggle("hidden", isPnl);
+        $("dateBarWrap").classList.toggle("hidden", isPnl);
         $("sourceBadge").classList.toggle("hidden", isPnl || !state.run || !state.run.is_demo);
         $("strategyBadge").classList.toggle("hidden", isPnl);
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
@@ -764,7 +807,11 @@
         closeDrawers();
         if (isPnl) loadPnlReadonly();
         else if (state.view === "view-triage") renderTriageConsole();
-        else setTimeout(() => { const c = findActiveCandidate(); if (c) drawChartForCandidate(c); }, 30);
+        else {
+          renderWatchlist();
+          renderDetail();
+          setTimeout(() => { const c = findActiveCandidate(); if (c) drawChartForCandidate(c); }, 30);
+        }
       });
     });
 
@@ -785,21 +832,33 @@
     $("btnCloseEvidence").addEventListener("click", closeDrawers);
     $("sidebarBackdrop").addEventListener("click", closeDrawers);
 
-    $("runDatePicker").addEventListener("change", (e) => {
-      const dt = e.target.value;
-      if (!dt) return;
-      const targetId = state.runsByDate && state.runsByDate[dt];
-      if (targetId) {
-        loadRun(targetId, true);
-      } else {
-        state.run = null;
-        renderTopBar();
-        renderWatchlist();
-        renderDetail();
-        $("emptyRunState").classList.remove("hidden");
-        $("emptyRunState").querySelector("h2").textContent = `${dt} 暂无筛选记录`;
-        $("emptyRunState").querySelector("p").textContent = "请选择有筛选记录的交易日，或在桌面 Agent 发起当日筛选。";
+    $("btnDateTrigger").addEventListener("click", (e) => {
+      e.stopPropagation();
+      $("datePopover").classList.toggle("hidden");
+    });
+    document.addEventListener("click", (e) => {
+      const pop = $("datePopover");
+      if (pop && !pop.classList.contains("hidden") && !$("dateBarWrap").contains(e.target)) {
+        pop.classList.add("hidden");
       }
+    });
+    $("btnPrevDate").addEventListener("click", () => {
+      const dates = state.availableDates || [];
+      if (!dates.length) return;
+      const idx = dates.indexOf(state.selectedDate);
+      const nextDt = idx < 0 ? dates[0] : dates[Math.min(dates.length - 1, idx + 1)];
+      if (nextDt && nextDt !== state.selectedDate) selectTradeDate(nextDt);
+    });
+    $("btnNextDate").addEventListener("click", () => {
+      const dates = state.availableDates || [];
+      if (!dates.length) return;
+      const idx = dates.indexOf(state.selectedDate);
+      const nextDt = idx < 0 ? dates[0] : dates[Math.max(0, idx - 1)];
+      if (nextDt && nextDt !== state.selectedDate) selectTradeDate(nextDt);
+    });
+    $("runDatePicker").addEventListener("change", (e) => {
+      $("datePopover").classList.add("hidden");
+      selectTradeDate(e.target.value);
     });
 
     $("watchlistSearch").addEventListener("input", (e) => {
