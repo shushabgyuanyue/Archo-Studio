@@ -820,7 +820,13 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .news-item.is-red { border-left: 3px solid #c93b3b; background: #fffafa; }
 .news-item-title { font-size: 12.5px; line-height: 1.45; color: var(--ink-primary); }
 .news-time { font-size: 11px; font-weight: 650; color: var(--ink-secondary); margin-right: 6px; font-variant-numeric: tabular-nums; }
-.news-item-meta { font-size: 11px; color: var(--ink-secondary); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.news-item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.news-tag {
+  display: inline-block; padding: 1px 6px; border-radius: 5px;
+  background: #f2f2f5; color: #52525b; font-size: 10.5px; font-weight: 650;
+}
+.news-tag.hot { background: var(--up-bg); color: var(--up); }
+.news-item-meta { font-size: 11px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
 .tq-rank-sm {
   width: 17px; height: 17px; border-radius: 5px; background: #e8e8ec; color: #52525b;
   font-size: 10.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;

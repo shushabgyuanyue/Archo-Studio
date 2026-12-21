@@ -198,109 +198,138 @@ def load_universe_meta_readonly(data_dir: Optional[Path] = None) -> Dict[str, Di
     return out
 
 
-def fetch_cls_telegraph(limit: int = 12, timeout: int = 5) -> List[Dict[str, Any]]:
-    """Fetch free read-only 7x24 A-share market telegraph headlines (CLS primary, Sina fallback)."""
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-    # 1. Cailian Press (财联社电报)
-    try:
-        r = requests.get(
-            "https://www.cls.cn/nodeapi/telegraphList",
-            params={"app": "CailianpressWeb", "os": "web", "rn": limit, "sv": "7.7.5"},
-            headers={**headers, "Referer": "https://www.cls.cn/telegraph"},
-            proxies={"http": None, "https": None},
-            timeout=timeout,
-        )
-        r.raise_for_status()
-        rolls = ((r.json() or {}).get("data") or {}).get("roll_data") or []
-        items = []
-        for it in rolls[:limit]:
-            title = (it.get("title") or "").strip()
-            brief = (it.get("brief") or it.get("content") or "").strip()
-            if not title and brief:
-                m = re.search(r"【([^】]+)】", brief)
-                title = m.group(1) if m else brief[:42]
-            ctime = it.get("ctime")
-            tstr = datetime.fromtimestamp(int(ctime)).strftime("%H:%M") if ctime else "--"
-            items.append({
-                "time": tstr,
-                "title": title[:60],
-                "summary": brief[:120],
-                "source": "财联社电报",
-                "level": "red" if str(it.get("level") or "").upper() in ("A", "B") else "normal",
-            })
-        if items:
-            return items
-    except Exception:
-        pass
-
-    # 2. Sina 7x24 fallback
-    try:
-        r = requests.get(
-            "https://zhibo.sina.com.cn/api/zhibo/feed",
-            params={"page": 1, "page_size": limit, "zhibo_id": 152},
-            headers=headers,
-            proxies={"http": None, "https": None},
-            timeout=timeout,
-        )
-        r.raise_for_status()
-        feed = (((r.json() or {}).get("result") or {}).get("data") or {}).get("feed") or {}
-        items = []
-        for it in (feed.get("list") or [])[:limit]:
-            txt = re.sub(r"<[^>]+>", "", str(it.get("rich_text") or "")).strip()
-            if not txt:
-                continue
-            m = re.search(r"【([^】]+)】", txt)
-            title = m.group(1) if m else txt[:42]
-            ctime = str(it.get("create_time") or "")
-            items.append({
-                "time": ctime[11:16] if len(ctime) >= 16 else "--",
-                "title": title[:60],
-                "summary": txt[:120],
-                "source": "新浪7×24",
-                "level": "normal",
-            })
-        return items
-    except Exception:
-        return []
+_CATALYST_BOOST_KW = (
+    "涨停", "异动", "飙", "引爆", "暴涨", "大涨", "催化", "主力", "资金", "净流入",
+    "芯片", "AI", "人工智能", "算力", "网络安全", "机器人", "华为", "量子", "低空",
+    "中标", "订单", "合同", "签约", "收购", "并购", "重组", "增持", "回购", "业绩",
+    "预增", "扭亏", "获批", "工信部", "突破", "调研", "龙头", "概念", "新产品", "成立",
+)
+_BOILERPLATE_PENALTY_KW = (
+    "章程", "工作细则", "管理制度", "法律意见书", "独立董事", "监事会", "保荐机构",
+    "募集资金", "股东大会通知", "议事规则", "融资净卖出", "融券",
+)
 
 
-def fetch_stock_news_batch(symbols: List[str], limit_per_stock: int = 4, timeout: int = 5) -> Dict[str, List[Dict[str, Any]]]:
-    """Fetch latest read-only stock news headlines via Sina Finance stock news page (concurrent, best-effort)."""
-    clean = [_normalize_symbol(s) for s in symbols if len(_normalize_symbol(s)) == 6][:12]
+def _score_catalyst_headline(title: str, stock_name: str = "") -> tuple[int, str]:
+    t = title or ""
+    score = 0
+    if stock_name and stock_name in t:
+        score += 6
+    hit_catalyst = False
+    for kw in _CATALYST_BOOST_KW:
+        if kw in t:
+            score += 4
+            hit_catalyst = True
+    for bad in _BOILERPLATE_PENALTY_KW:
+        if bad in t:
+            score -= 8
+    tag = "异动催化" if (hit_catalyst and score >= 8) else ("个股动态" if (stock_name and stock_name in t) else "板块催化")
+    return score, tag
+
+
+def fetch_stock_news_batch(
+    symbols: List[str],
+    name_map: Optional[Dict[str, str]] = None,
+    limit_per_stock: int = 3,
+    timeout: int = 5,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Fetch top-3 anomaly-relevant stock-specific news & key announcements per symbol (zero generic macro noise)."""
+    clean = []
+    seen = set()
+    for s in symbols:
+        sym = _normalize_symbol(s)
+        if len(sym) == 6 and sym not in seen:
+            seen.add(sym)
+            clean.append(sym)
+    clean = clean[:20]
     if not clean:
         return {}
+
+    nmap = name_map or {}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    no_proxy = {"http": None, "https": None}
 
     def _one(sym: str) -> tuple[str, List[Dict[str, Any]]]:
         code = _tx_code(sym)
-        url = f"https://vip.stock.finance.sina.com.cn/corp/go.php/vCB_AllNewsStock/symbol/{code}.phtml"
+        sname = nmap.get(sym, "")
+        candidates: List[Dict[str, Any]] = []
+
+        # 1. Tencent stock-specific news feed (directly tied to stock & its surging sector catalyst)
         try:
-            r = requests.get(url, headers=headers, proxies={"http": None, "https": None}, timeout=timeout)
-            r.raise_for_status()
-            r.encoding = "gbk"
-            # Extract news list items inside datelist div
-            m_div = re.search(r'<div class="datelist">(.*?)</div>', r.text, re.S)
-            if not m_div:
-                return sym, []
-            block = m_div.group(1)
-            matches = re.findall(
-                r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})[^<]*<a[^>]+href=['\"]([^'\"]+)['\"][^>]*>([^<]+)</a>",
-                block,
+            r = requests.get(
+                "https://proxy.finance.qq.com/ifzqgtimg/appstock/news/info/search",
+                params={"symbol": code, "type": 2, "n": 8, "page": 1},
+                headers=headers,
+                proxies=no_proxy,
+                timeout=timeout,
             )
-            news_list = []
-            for dt_str, href, title in matches[:limit_per_stock]:
-                t_clean = title.strip()
-                if not t_clean:
-                    continue
-                news_list.append({
-                    "time": dt_str[5:],
-                    "title": t_clean[:68],
-                    "url": href,
-                    "source": "新浪个股资讯",
-                })
-            return sym, news_list
+            if r.status_code == 200:
+                rows = (((r.json() or {}).get("data") or {}).get("data") or [])
+                for it in rows:
+                    title = str(it.get("title") or "").strip()
+                    if not title:
+                        continue
+                    sc, tag = _score_catalyst_headline(title, sname)
+                    if sc < 0:
+                        continue
+                    t_raw = str(it.get("time") or "")
+                    candidates.append({
+                        "time": t_raw[5:16] if len(t_raw) >= 16 else t_raw,
+                        "title": title[:68],
+                        "url": str(it.get("url") or ""),
+                        "source": str(it.get("src") or "个股资讯"),
+                        "tag": tag,
+                        "_score": sc,
+                        "_sort_t": t_raw,
+                    })
         except Exception:
-            return sym, []
+            pass
+
+        # 2. Eastmoney official exchange announcements (only high-signal non-boilerplate ones)
+        try:
+            r2 = requests.get(
+                "https://np-anotice-stock.eastmoney.com/api/security/ann",
+                params={"page_size": 5, "page_index": 1, "ann_type": "A", "stock_list": sym},
+                headers=headers,
+                proxies=no_proxy,
+                timeout=timeout,
+            )
+            if r2.status_code == 200:
+                rows2 = (((r2.json() or {}).get("data") or {}).get("list") or [])
+                for it in rows2:
+                    title = str(it.get("title") or "").strip()
+                    if not title:
+                        continue
+                    sc, _ = _score_catalyst_headline(title, sname)
+                    if sc < 4:
+                        continue
+                    dt_raw = str(it.get("notice_date") or "")[:10]
+                    art_code = str(it.get("art_code") or "")
+                    candidates.append({
+                        "time": dt_raw[5:] if len(dt_raw) >= 10 else dt_raw,
+                        "title": title[:68],
+                        "url": f"https://data.eastmoney.com/notices/detail/{sym}/{art_code}.html" if art_code else "",
+                        "source": "交易所公告",
+                        "tag": "重要公告",
+                        "_score": sc + 1,
+                        "_sort_t": dt_raw,
+                    })
+        except Exception:
+            pass
+
+        # Deduplicate by title prefix, sort by catalyst relevance score then recency, cap at limit_per_stock (3)
+        deduped = []
+        seen_t = set()
+        candidates.sort(key=lambda x: (x["_score"], x["_sort_t"]), reverse=True)
+        for c in candidates:
+            key = c["title"][:18]
+            if key in seen_t:
+                continue
+            seen_t.add(key)
+            deduped.append({k: v for k, v in c.items() if not k.startswith("_")})
+            if len(deduped) >= limit_per_stock:
+                break
+        return sym, deduped
 
     out: Dict[str, List[Dict[str, Any]]] = {}
     with ThreadPoolExecutor(max_workers=6) as ex:

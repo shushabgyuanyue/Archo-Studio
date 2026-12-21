@@ -1262,9 +1262,9 @@
         });
       }
 
-      // 渲染右侧个股新闻与 7×24 实时电报
+      // 仅渲染当前选中标的的强相关异动催化（最多 3 条，不推泛新闻）
       const newsData = triage.news || {};
-      const stockNews = (newsData.by_symbol && newsData.by_symbol[cur.symbol]) || [];
+      const stockNews = ((newsData.by_symbol && newsData.by_symbol[cur.symbol]) || []).slice(0, 3);
       const snEl = $("stockNewsList");
       $("stockNewsMeta").textContent = `${cur.name} · ${stockNews.length} 条`;
       if (snEl) {
@@ -1272,29 +1272,16 @@
           ? stockNews
               .map(
                 (n) => `
-                <a class="news-item" href="${n.url || "#"}" target="_blank" rel="noopener">
+                <a class="news-item${n.tag === "异动催化" ? " is-red" : ""}" href="${n.url || "#"}" target="_blank" rel="noopener">
+                  <div class="news-item-top">
+                    <span class="news-tag${n.tag === "异动催化" ? " hot" : ""}">${n.tag || "个股动态"}</span>
+                    <span class="news-item-meta">${n.time || ""} · ${n.source || ""}</span>
+                  </div>
                   <div class="news-item-title">${n.title}</div>
-                  <div class="news-item-meta">${n.time || ""} · ${n.source || ""}</div>
                 </a>`
               )
               .join("")
-          : '<div class="muted-text" style="padding:14px 12px;">暂无最新个股公告或资讯</div>';
-      }
-
-      const tele = newsData.telegraph || [];
-      const teleEl = $("marketTelegraphList");
-      $("telegraphMeta").textContent = tele.length ? `${tele.length} 条` : "未获取";
-      if (teleEl) {
-        teleEl.innerHTML = tele.length
-          ? tele
-              .map(
-                (t) => `
-                <div class="news-item${t.level === "red" ? " is-red" : ""}">
-                  <div class="news-item-title"><span class="news-time">${t.time || ""}</span>${t.title || t.summary}</div>
-                </div>`
-              )
-              .join("")
-          : '<div class="muted-text" style="padding:14px 12px;">暂无实时电报</div>';
+          : '<div class="muted-text" style="padding:20px 14px;">暂无与该标的强相关的异动催化</div>';
       }
     }
 

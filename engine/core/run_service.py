@@ -41,7 +41,6 @@ from .local_kline_store import (
 from .market_pulse import compute_market_pulse_readonly
 from .preopen_triage import (
     evaluate_preopen_triage,
-    fetch_cls_telegraph,
     fetch_dual_source_quotes,
     fetch_stock_news_batch,
     load_universe_meta_readonly,
@@ -892,11 +891,15 @@ def run_preopen_triage_for_run(
             prev_amount_map=prev_amt_map,
             min_change_pct=7.0,
         )
-        # Fetch free read-only live market telegraph + stock news for focus & top anomalies
-        top_news_syms = list(dict.fromkeys(focus_syms + [a["symbol"] for a in (anomaly_scan.get("items") or [])[:6]]))
+        # Fetch ONLY strongly stock-relevant anomaly catalysts (max 3 per stock, zero generic macro news)
+        top_anoms = (anomaly_scan.get("items") or [])[:15]
+        top_news_syms = list(dict.fromkeys(focus_syms + [a["symbol"] for a in top_anoms]))
+        name_map = {c["symbol"]: c.get("name", "") for c in (run.get("candidates") or [])}
+        for a in top_anoms:
+            if a.get("name"):
+                name_map[a["symbol"]] = a["name"]
         news_payload = {
-            "telegraph": fetch_cls_telegraph(limit=12),
-            "by_symbol": fetch_stock_news_batch(top_news_syms, limit_per_stock=4),
+            "by_symbol": fetch_stock_news_batch(top_news_syms, name_map=name_map, limit_per_stock=3),
             "fetched_at": now_iso(),
         }
     triage = evaluate_preopen_triage(run.get("candidates") or [], quotes, rules=rules, anomaly_scan=anomaly_scan)
