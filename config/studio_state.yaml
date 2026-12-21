@@ -1,0 +1,20 @@
+market_mood: 强情绪
+active_strategy: limit-up-tight
+active_preset: balanced
+mode: rehearsal_only
+core_strategies:
+- limit-up-tight
+- ma-bull-breakout
+- bottom-volume-rebound
+updated_at: '2026-12-21 06:47:07'
+history:
+- time: '2026-12-21T00:25:00+08:00'
+  market_mood: 分歧轮动
+  active_strategy: ma-bull-breakout
+  active_preset: balanced
+  note: 初始配置：3核心短线策略池就绪，当前以强势突破均衡档为主
+- time: '2026-12-21 06:47:07'
+  mood: 强情绪
+  strategy: limit-up-tight
+  preset: balanced
+  note: 切至短线打板策略做架构闭环验证

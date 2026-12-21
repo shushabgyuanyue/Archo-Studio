@@ -47,16 +47,27 @@ def load_config() -> Dict[str, Any]:
     return yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
 
 
+def _resolve_studio_dir(raw: Optional[str], fallback: Path) -> Path:
+    if not raw:
+        return fallback
+    s = str(raw)
+    # On POSIX, Windows drive-letter paths like "d:/..." are treated as relative paths; fall back to STUDIO_ROOT
+    if len(s) >= 2 and s[1] == ":" and not Path(s).exists():
+        return fallback
+    p = Path(s)
+    return p if p.exists() else fallback
+
+
 def get_data_dir(cfg: Optional[Dict[str, Any]] = None) -> Path:
     cfg = cfg or load_config()
-    p = Path(cfg.get("studio", {}).get("data_dir", STUDIO_ROOT / "data"))
+    p = _resolve_studio_dir(cfg.get("studio", {}).get("data_dir"), STUDIO_ROOT / "data")
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 
 def get_strategies_dir(cfg: Optional[Dict[str, Any]] = None) -> Path:
     cfg = cfg or load_config()
-    skills_dir = Path(cfg.get("studio", {}).get("skills_dir", STUDIO_ROOT / "skills"))
+    skills_dir = _resolve_studio_dir(cfg.get("studio", {}).get("skills_dir"), STUDIO_ROOT / "skills")
     return skills_dir / "strategies"
 
 

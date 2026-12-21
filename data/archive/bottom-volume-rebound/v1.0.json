@@ -1,0 +1,210 @@
+{
+  "schema": "archo.archive.v1",
+  "strategy_id": "bottom-volume-rebound",
+  "strategy_name": "经典低吸 · 缩量回踩均线企稳",
+  "version": "v1.0",
+  "archived_at": "2026-12-21 06:04:17",
+  "window": "2026-06-29 ~ 2026-12-21",
+  "retention_policy": "compact_signals_only",
+  "summary": {
+    "signal_count": 19,
+    "completed_5d_count": 16,
+    "win_rate_3d_pct": 41.2,
+    "win_rate_5d_pct": 43.8,
+    "avg_ret_5d_pct": 1.28,
+    "profit_loss_ratio": 1.82,
+    "verified_stocks": 18
+  },
+  "signals": [
+    {
+      "symbol": "002475",
+      "name": "立讯精密",
+      "signal_date": "2026-12-21",
+      "entry_price": 49.91,
+      "ret_3d": null,
+      "ret_5d": null,
+      "max_dd_5d": null,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.60x · 阳线反抽"
+    },
+    {
+      "symbol": "600941",
+      "name": "中国移动",
+      "signal_date": "2026-12-18",
+      "entry_price": 103.52,
+      "ret_3d": null,
+      "ret_5d": null,
+      "max_dd_5d": -0.62,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.68x · 阳线反抽"
+    },
+    {
+      "symbol": "603019",
+      "name": "中科曙光",
+      "signal_date": "2026-12-15",
+      "entry_price": 81.46,
+      "ret_3d": -1.39,
+      "ret_5d": null,
+      "max_dd_5d": -1.66,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.50x · 阳线反抽"
+    },
+    {
+      "symbol": "600030",
+      "name": "中信证券",
+      "signal_date": "2026-12-14",
+      "entry_price": 25.44,
+      "ret_3d": -0.98,
+      "ret_5d": -0.94,
+      "max_dd_5d": -1.73,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.84x · 阳线反抽"
+    },
+    {
+      "symbol": "600941",
+      "name": "中国移动",
+      "signal_date": "2026-12-08",
+      "entry_price": 105.14,
+      "ret_3d": 0.2,
+      "ret_5d": 0.19,
+      "max_dd_5d": -1.18,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.88x · 阳线反抽"
+    },
+    {
+      "symbol": "601360",
+      "name": "三六零",
+      "signal_date": "2026-12-08",
+      "entry_price": 8.27,
+      "ret_3d": -0.12,
+      "ret_5d": -2.78,
+      "max_dd_5d": -3.51,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.56x · 阳线反抽"
+    },
+    {
+      "symbol": "002131",
+      "name": "利欧股份",
+      "signal_date": "2026-12-08",
+      "entry_price": 4.64,
+      "ret_3d": -7.54,
+      "ret_5d": -13.15,
+      "max_dd_5d": -14.44,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.74x · 阳线反抽"
+    },
+    {
+      "symbol": "600797",
+      "name": "浙大网新",
+      "signal_date": "2026-12-08",
+      "entry_price": 6.81,
+      "ret_3d": 19.38,
+      "ret_5d": 34.21,
+      "max_dd_5d": -3.38,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.52x · 阳线反抽"
+    },
+    {
+      "symbol": "603019",
+      "name": "中科曙光",
+      "signal_date": "2026-12-07",
+      "entry_price": 81.06,
+      "ret_3d": 5.5,
+      "ret_5d": 1.18,
+      "max_dd_5d": -2.37,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.85x · 阳线反抽"
+    },
+    {
+      "symbol": "002045",
+      "name": "国光电器",
+      "signal_date": "2026-12-03",
+      "entry_price": 9.17,
+      "ret_3d": 0.22,
+      "ret_5d": -5.34,
+      "max_dd_5d": -9.49,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.83x · 阳线反抽"
+    },
+    {
+      "symbol": "002475",
+      "name": "立讯精密",
+      "signal_date": "2026-12-01",
+      "entry_price": 50.03,
+      "ret_3d": -4.26,
+      "ret_5d": -5.6,
+      "max_dd_5d": -8.85,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.82x · 阳线反抽"
+    },
+    {
+      "symbol": "600941",
+      "name": "中国移动",
+      "signal_date": "2026-11-19",
+      "entry_price": 107.8,
+      "ret_3d": -0.03,
+      "ret_5d": 1.74,
+      "max_dd_5d": -2.6,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.84x · 阳线反抽"
+    },
+    {
+      "symbol": "600410",
+      "name": "华胜天成",
+      "signal_date": "2026-11-17",
+      "entry_price": 15.29,
+      "ret_3d": 13.28,
+      "ret_5d": 12.3,
+      "max_dd_5d": 1.96,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.73x · 阳线反抽"
+    },
+    {
+      "symbol": "002475",
+      "name": "立讯精密",
+      "signal_date": "2026-11-10",
+      "entry_price": 51.68,
+      "ret_3d": -3.21,
+      "ret_5d": -7.89,
+      "max_dd_5d": -8.67,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.78x · 阳线反抽"
+    },
+    {
+      "symbol": "002045",
+      "name": "国光电器",
+      "signal_date": "2026-11-04",
+      "entry_price": 9.0,
+      "ret_3d": 15.22,
+      "ret_5d": 18.67,
+      "max_dd_5d": 0.44,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.89x · 阳线反抽"
+    },
+    {
+      "symbol": "600941",
+      "name": "中国移动",
+      "signal_date": "2026-10-26",
+      "entry_price": 101.3,
+      "ret_3d": 0.17,
+      "ret_5d": 1.52,
+      "max_dd_5d": -2.22,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.80x · 阳线反抽"
+    },
+    {
+      "symbol": "601360",
+      "name": "三六零",
+      "signal_date": "2026-10-13",
+      "entry_price": 8.92,
+      "ret_3d": -6.05,
+      "ret_5d": -5.49,
+      "max_dd_5d": -8.63,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.74x · 阳线反抽"
+    },
+    {
+      "symbol": "002268",
+      "name": "电科网安",
+      "signal_date": "2026-10-13",
+      "entry_price": 15.0,
+      "ret_3d": -5.47,
+      "ret_5d": -0.8,
+      "max_dd_5d": -6.67,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.85x · 阳线反抽"
+    },
+    {
+      "symbol": "600410",
+      "name": "华胜天成",
+      "signal_date": "2026-09-29",
+      "entry_price": 14.59,
+      "ret_3d": -4.18,
+      "ret_5d": -7.27,
+      "max_dd_5d": -11.1,
+      "verdict": "缩量回踩均线支撑企稳 · 量比0.40x · 阳线反抽"
+    }
+  ]
+}

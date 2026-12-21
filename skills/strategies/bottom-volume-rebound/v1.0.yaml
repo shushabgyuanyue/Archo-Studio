@@ -1,0 +1,32 @@
+id: "bottom-volume-rebound"
+name: "经典低吸 · 缩量回踩均线企稳"
+version: "v1.0"
+created_at: "2026-12-21"
+description: "同花顺经典波段低吸策略：中期站稳 MA60 上升趋势，缩量回踩 MA20/MA60 共振支撑带不破并收阳企稳。"
+market_regime: "震荡轮动、核心权重或趋势中军缩量回踩支撑窗口"
+
+project_meta:
+  schema: "archo.strategy.v2"
+  archive_policy: "compact_signals_only"
+  archive_path: "data/archive/bottom-volume-rebound/v1.0.json"
+  cli_backtest: "python engine/archo.py backtest --strategy bottom-volume-rebound --version v1.0"
+
+stage1_ths:
+  query: "沪深主板,非ST,收盘价大于60日均线,缩量回踩20日均线,换手率大于1%,成交额大于2亿"
+  ths_preset_name: "同花顺经典 · 缩量回踩低吸"
+  max_candidates: 60
+
+stage2_rules:
+  above_ma60: true
+  near_support_pct: 3.5
+  max_vol_ratio_ma5: 0.90
+  require_positive_close: true
+  min_daily_amount_yi: 2.0
+
+rehearsal_template:
+  - trigger: "缩量回踩 MA20 / MA60 共振支撑带收止跌阳线"
+    check: "核对近 3 日成交额持续萎缩，且下方中期上升趋势线未破"
+    no_action: "放量中阴线击穿 MA60 多空分水岭则放弃低吸"
+  - trigger: "反弹至前高压力带 / 下降压力线附近"
+    check: "核对能否放量突破卖点1压力位"
+    no_action: "无量遇阻则按卖点1分批兑现，不恋战"

@@ -10,7 +10,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
 
-from core.config import list_strategies, load_config
+from core.backtest_engine import list_archives, run_strategy_backtest
+from core.studio_agent_api import get_studio_ui_snapshot, studio_set_state
+from core.config import get_data_dir, list_strategies, load_config
 from core.pnl_log import (
     add_operation_log,
     add_pnl_record,
@@ -91,6 +93,10 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "unchanged": False, "session": sess})
                 return
 
+            if path == "/api/agent-studio":
+                self._send_json(get_studio_ui_snapshot())
+                return
+
             if path == "/api/strategies":
                 self._send_json({"ok": True, "strategies": list_strategies()})
                 return
@@ -114,6 +120,19 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 self._send_json(run_whatif_simulation(date, rtime, sid, ver, param, val))
                 return
 
+            if path == "/api/backtest":
+                bundle_p = get_data_dir() / "cache" / "backtest_ui_bundle.json"
+                if bundle_p.exists():
+                    bundle = json.loads(bundle_p.read_text(encoding="utf-8"))
+                else:
+                    bundle = {
+                        "ma-bull-breakout@v1.0": run_strategy_backtest("ma-bull-breakout", "v1.0", save_archive=True),
+                        "bottom-volume-rebound@v1.0": run_strategy_backtest("bottom-volume-rebound", "v1.0", save_archive=True),
+                        "limit-up-tight@v1.0": run_strategy_backtest("limit-up-tight", "v1.0", save_archive=True),
+                    }
+                self._send_json({"ok": True, "backtests": bundle, "archives": list_archives()})
+                return
+
             if path == "/api/pnl":
                 self._send_json({
                     "ok": True,
@@ -129,6 +148,10 @@ class ArchoHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if path == "/api/studio-state":
+            body = self._read_json()
+            self._send_json(studio_set_state(market_mood=body.get("market_mood"), active_strategy=body.get("active_strategy"), active_preset=body.get("active_preset"), note=body.get("note", "UI切换")))
+            return
         try:
             body = self._read_json()
 

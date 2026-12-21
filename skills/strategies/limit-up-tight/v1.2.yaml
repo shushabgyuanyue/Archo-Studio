@@ -1,0 +1,44 @@
+id: limit-up-tight
+name: 短线打板 · 涨停缩量收窄
+version: v1.2
+created_at: '2026-12-21'
+description: 近一个月出现涨停且后续波动收窄，二筛看筹码锁定与关键位；次日早盘涨幅超 7% 触发复看并核对成交证据。（基于 v1.0 沿用修改：初筛策略第一条：沪深主板非ST非科创+换手率>1%+近一月涨停+涨幅-3%~+3%）
+market_regime: 短线主线活跃、首板/二板有溢价、炸板率可控的震荡或反弹窗口
+stage1_ths:
+  query: 沪深主板,非ST,非科创,换手率大于1%,近一个月有过涨停,涨幅在-3到+3之间
+  ths_preset_name: 沪深主板近月涨停+涨幅-3~+3（窄口径）
+  max_candidates: 200
+stage2_rules:
+  lookback_days: 22
+  min_limit_up_pct_main: 9.8
+  min_limit_up_pct_chinext: 19.5
+  min_consolidation_days: 2
+  max_consolidation_days: 12
+  max_tight_amplitude_pct: 15.0
+  max_volume_shrink_ratio: 0.75
+  require_above_limit_up_mid: true
+  min_daily_amount_yi: 3.0
+intraday_rules:
+  trigger_gain_pct: 7.0
+  breakout_box_trigger: true
+  min_morning_vol_ratio_to_prev_day: 0.35
+  max_data_delay_sec: 60
+  unselected_anomaly_policy: 仅当盘中新异动同时满足近月涨停背景且早盘快速冲高超 7% 时，纳入右侧提示并标注「盘中新异动」，不自动覆盖盘前重点。
+rehearsal_template:
+- trigger: 次日早盘（09:30–10:30）涨幅突破 +7.0% 且站稳箱体上沿
+  check: 核对前 15 分钟成交额是否 >= 昨日全天 35%，以及同板块是否有前排助攻
+  no_action: 脉冲拉升后 5 分钟内跌破分时均价线，或成交量能不济、板块退潮则放弃
+- trigger: 早盘小幅低开或平开（-2% ~ +2%）回踩箱体下沿
+  check: 核对回踩缩量承接是否守住涨停实体中位支撑线
+  no_action: 放量跌破涨停启动位支撑线，直接移出当日观察
+- trigger: 盘中出现非重点池内的新涨停/冲高异动
+  check: 核对是否具备近月涨停基因与真实成交放量，避免无量偷袭
+  no_action: 关键成交依据未获取或行情延迟超 60 秒时，不作为即时信号
+position_review_rules:
+- 核对今日开盘承接与分时均价线位置，对比入场时的「缩量收窄突破」依据是否仍在
+- 若有效跌破入场箱体上沿且板块走弱，提示复核退出条件（由人决定）
+- 不因当前浮盈或浮亏比例自动修改原定持有逻辑
+invalidation_conditions:
+- 市场连续 2 日炸板率 > 45% 且昨日涨停溢价转负
+- 近 5 个交易日符合条件的标的次日平均表现明显转弱（待窗口复查确认）
+parent_version: v1.0

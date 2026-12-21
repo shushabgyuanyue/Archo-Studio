@@ -12,6 +12,7 @@ if str(ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(ENGINE_DIR))
 
 from core import __version__
+from core.backtest_engine import list_archives, run_strategy_backtest
 from core.config import fork_strategy_version, list_strategies, load_config, load_strategy
 from core.pnl_log import add_operation_log, add_pnl_record, load_operation_logs, load_pnl_records, update_pnl_record
 from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
@@ -259,6 +260,17 @@ def cmd_ths_export(args: argparse.Namespace) -> None:
     _emit(res, exit_code=0 if res.get("ok") else 1)
 
 
+
+def cmd_backtest(args: argparse.Namespace) -> None:
+    res = run_strategy_backtest(args.strategy, args.version, save_archive=True)
+    res.pop("preview_charts", None)
+    _emit(res)
+
+
+def cmd_archive(args: argparse.Namespace) -> None:
+    _emit({"ok": True, "archives": list_archives()})
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="archo", description="Archo Studio 确定性策略辅助 CLI 内核")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -351,6 +363,15 @@ def build_parser() -> argparse.ArgumentParser:
     te.add_argument("--cdp-url", default=None)
     te.add_argument("--run-stage2", action="store_true", help="导出后自动执行二筛并同步 Studio")
     te.set_defaults(func=cmd_ths_export)
+
+    bt = sub.add_parser("backtest", help="运行经典策略真实历史回溯并写入轻量本地归档")
+    bt.add_argument("--strategy", default="ma-bull-breakout")
+    bt.add_argument("--version", default="v1.0")
+    bt.set_defaults(func=cmd_backtest)
+
+    arc = sub.add_parser("archive", help="查看本地轻量策略归档索引")
+    arc.add_argument("action", choices=["list"], default="list", nargs="?")
+    arc.set_defaults(func=cmd_archive)
 
     return p
 
