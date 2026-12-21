@@ -14,7 +14,14 @@ if str(ENGINE_DIR) not in sys.path:
 from core import __version__
 from core.backtest_engine import list_archives, run_strategy_backtest
 from core.config import fork_strategy_version, list_strategies, load_config, load_strategy
-from core.pnl_log import add_operation_log, add_pnl_record, load_operation_logs, load_pnl_records, update_pnl_record
+from core.pnl_log import (
+    add_operation_log,
+    add_pnl_record,
+    build_continuous_return_analysis,
+    load_operation_logs,
+    load_pnl_records,
+    update_pnl_record,
+)
 from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
 from core.run_service import (
     get_run_candidate_evidence,
@@ -197,6 +204,8 @@ def cmd_strategy(args: argparse.Namespace) -> None:
 def cmd_pnl(args: argparse.Namespace) -> None:
     if args.action == "list":
         _emit({"ok": True, "records": load_pnl_records()})
+    elif args.action == "analysis":
+        _emit(build_continuous_return_analysis())
     elif args.action == "record":
         rec = add_pnl_record(
             period=args.period,
@@ -205,7 +214,7 @@ def cmd_pnl(args: argparse.Namespace) -> None:
             screenshot_path=args.screenshot,
             note=args.note or "",
         )
-        _emit({"ok": True, "record": rec})
+        _emit({"ok": True, "record": rec, "continuous_analysis": build_continuous_return_analysis()})
     elif args.action == "correct":
         rec = update_pnl_record(
             args.id,
@@ -399,8 +408,8 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--note", default="")
     st.set_defaults(func=cmd_strategy)
 
-    pn = sub.add_parser("pnl", help="盈亏截图记录（只记收益和盈亏比，缺项留空）")
-    pn.add_argument("action", choices=["list", "record", "correct"])
+    pn = sub.add_parser("pnl", help="盈亏截图记录与连续收益分析（只记收益和盈亏比，缺项留空）")
+    pn.add_argument("action", choices=["list", "record", "correct", "analysis"])
     pn.add_argument("--id", default="")
     pn.add_argument("--period", default=None)
     pn.add_argument("--return-pct", dest="return_pct", default=None)

@@ -16,6 +16,7 @@ from core.config import get_data_dir, list_strategies, load_config
 from core.pnl_log import (
     add_operation_log,
     add_pnl_record,
+    build_continuous_return_analysis,
     get_pnl_uploads_dir,
     load_operation_logs,
     load_pnl_records,
@@ -172,7 +173,12 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 log_file = get_data_dir() / "logs" / "operation_logs.json"
                 records = json.loads(pnl_file.read_text(encoding="utf-8")) if pnl_file.exists() else []
                 logs = json.loads(log_file.read_text(encoding="utf-8")) if log_file.exists() else []
-                self._send_json({"ok": True, "records": records, "logs": logs})
+                self._send_json({
+                    "ok": True,
+                    "records": records,
+                    "logs": logs,
+                    "analysis": build_continuous_return_analysis(records),
+                })
                 return
 
             self.send_error(404, "Not Found")

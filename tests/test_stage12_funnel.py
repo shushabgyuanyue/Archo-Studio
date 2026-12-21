@@ -158,3 +158,30 @@ def test_preopen_15m_triage_keeps_good_drops_unfit_and_marks_missing(tmp_path: P
     assert by_sym["002261"]["battle_card"]["target_15m_amount_yi"] is not None
     assert by_sym["603019"]["triage"]["triage_code"] == "dropped"
 
+
+def test_continuous_return_analysis_from_screenshots_without_fabrication():
+    from core.pnl_log import build_continuous_return_analysis
+
+    # Records stored newest-first; includes one record with missing return_pct (must stay missing, never 0)
+    records = [
+        {"id": "p4", "period": "2026-12-21", "return_pct": "+3.00%", "win_loss_ratio": "2.40", "note": "主线打板"},
+        {"id": "p3", "period": "2026-12-18", "return_pct": None, "win_loss_ratio": None, "note": "截图未显示收益率"},
+        {"id": "p2", "period": "2026-12-17", "return_pct": "-2.00%", "win_loss_ratio": "1.20", "note": "回撤控制"},
+        {"id": "p1", "period": "2026-12-16", "return_pct": "+4.00%", "win_loss_ratio": "2.00", "note": "首板突破"},
+    ]
+    an = build_continuous_return_analysis(records)
+    assert an["ok"] is True
+    assert an["total_records"] == 4
+    assert an["valid_return_count"] == 3
+    assert an["missing_return_count"] == 1
+    # Compound: 1.04 * 0.98 * 1.03 = 1.049776 -> +4.98%
+    assert an["cum_return_pct"] == 4.98
+    assert an["max_drawdown_pct"] == -2.0
+    assert an["win_rate_pct"] == 66.7
+    assert an["streak"] == {"type": "连盈", "length": 1}
+    assert an["avg_win_loss_ratio"] == 1.87
+    # Missing entry remains missing=True, return_pct=None
+    p3 = next(x for x in an["series"] if x["id"] == "p3")
+    assert p3["missing"] is True and p3["return_pct"] is None
+
+

@@ -417,6 +417,87 @@
     }
   }
 
+  function drawPnlCurve(analysis) {
+    const card = $("pnlCurveCard");
+    const validPts = (analysis && analysis.series ? analysis.series : []).filter((p) => !p.missing && p.cum_return_pct !== null);
+    if (!validPts.length) {
+      card.classList.add("hidden");
+      return;
+    }
+    card.classList.remove("hidden");
+    $("pnlReviewHint").textContent = analysis.review_hint || "";
+    const metaParts = [];
+    if (analysis.cum_return_pct !== null) metaParts.push(`累计 ${fmtPct(analysis.cum_return_pct)}`);
+    if (analysis.win_rate_pct !== null) metaParts.push(`胜率 ${analysis.win_rate_pct}%`);
+    if (analysis.max_drawdown_pct !== null) metaParts.push(`最大回撤 ${analysis.max_drawdown_pct}%`);
+    if (analysis.avg_win_loss_ratio !== null) metaParts.push(`均盈亏比 ${analysis.avg_win_loss_ratio}`);
+    $("pnlCurveMeta").textContent = metaParts.join(" · ");
+
+    const canvas = $("pnlCurveCanvas");
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    const pad = { top: 18, right: 20, bottom: 24, left: 48 };
+    const w = rect.width - pad.left - pad.right;
+    const h = rect.height - pad.top - pad.bottom;
+    const vals = validPts.map((p) => p.cum_return_pct).concat([0]);
+    let minV = Math.min(...vals);
+    let maxV = Math.max(...vals);
+    const span = Math.max(maxV - minV, 2);
+    minV -= span * 0.15;
+    maxV += span * 0.15;
+    const xOf = (i) => pad.left + (validPts.length === 1 ? w / 2 : (i / (validPts.length - 1)) * w);
+    const yOf = (v) => pad.top + ((maxV - v) / (maxV - minV)) * h;
+
+    // 零轴虚线
+    const y0 = yOf(0);
+    ctx.save();
+    ctx.strokeStyle = "#d4d4d8";
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y0);
+    ctx.lineTo(pad.left + w, y0);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = "#6e6e73";
+    ctx.font = '11px "Segoe UI", system-ui';
+    ctx.textAlign = "right";
+    ctx.fillText(maxV.toFixed(1) + "%", pad.left - 6, pad.top + 4);
+    ctx.fillText("0.0%", pad.left - 6, y0 + 4);
+    ctx.fillText(minV.toFixed(1) + "%", pad.left - 6, pad.top + h + 4);
+
+    // 连续累计收益折线
+    ctx.strokeStyle = "#1c1d20";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    validPts.forEach((p, i) => {
+      const x = xOf(i);
+      const y = yOf(p.cum_return_pct);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    validPts.forEach((p, i) => {
+      const x = xOf(i);
+      const y = yOf(p.cum_return_pct);
+      ctx.fillStyle = p.return_pct >= 0 ? "#c93b3b" : "#187a4e";
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#6e6e73";
+      ctx.textAlign = "center";
+      ctx.fillText((p.period || "").slice(-5), x, rect.height - 6);
+    });
+  }
+
   async function loadPnlReadonly() {
     const d = await apiGet("/api/pnl");
     if (!d.ok) return;
@@ -424,6 +505,14 @@
     $("pnlReturnVal").textContent = (latest && latest.return_pct) || "未填写";
     $("pnlRatioVal").textContent = (latest && latest.win_loss_ratio) || "未填写";
     $("pnlPeriodVal").textContent = (latest && latest.period) || "未填写";
+    const an = d.analysis;
+    if (an && an.valid_return_count > 0) {
+      const st = an.streak || {};
+      $("pnlContinuousBadge").textContent = `已录 ${an.valid_return_count} 期 · ${st.type || ""}${st.length || 0} · 累计 ${fmtPct(an.cum_return_pct)}`;
+    } else {
+      $("pnlContinuousBadge").textContent = "发一张账户截图给 Agent 即可开始连续收益复盘";
+    }
+    drawPnlCurve(an);
     const logs = d.logs || [];
     $("operationLogList").innerHTML = logs.length
       ? logs.map((lg) => `<article class="log-entry"><div class="log-entry-head">${lg.timestamp || ""}${lg.symbol ? " · " + lg.symbol : ""}</div><div class="log-entry-title">${lg.title || "操作日志"}</div><p class="log-entry-text">${lg.text || ""}</p></article>`).join("")

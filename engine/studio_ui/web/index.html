@@ -210,19 +210,31 @@
         </div>
       </section>
 
-      <!-- 轻量只读视图：盈亏与日志（本轮不扩做台账） -->
+      <!-- 轻量只读视图：盈亏与连续收益分析（由账户截图驱动，缺项留空不推算） -->
       <section id="view-pnl" class="view-pane">
         <div class="pnl-light-wrap">
           <div class="pnl-header">
             <div class="pnl-metrics">
-              <div class="pnl-stat"><span class="pnl-stat-label">收益</span><strong id="pnlReturnVal" class="pnl-stat-value">--</strong></div>
+              <div class="pnl-stat"><span class="pnl-stat-label">最新收益</span><strong id="pnlReturnVal" class="pnl-stat-value">--</strong></div>
               <div class="pnl-stat-sep"></div>
               <div class="pnl-stat"><span class="pnl-stat-label">盈亏比</span><strong id="pnlRatioVal" class="pnl-stat-value">--</strong></div>
               <div class="pnl-stat-sep"></div>
               <div class="pnl-stat"><span class="pnl-stat-label">统计区间</span><span id="pnlPeriodVal" class="pnl-stat-period">--</span></div>
             </div>
-            <span class="muted-text">轻量只读展示 · 录入仍由桌面 Agent 完成</span>
+            <span id="pnlContinuousBadge" class="status-pill">暂无连续收益记录</span>
           </div>
+
+          <div id="pnlCurveCard" class="pnl-curve-card hidden">
+            <div class="pnl-curve-head">
+              <div>
+                <strong>连续收益分析</strong>
+                <span id="pnlReviewHint" class="muted-text" style="margin-left:8px;"></span>
+              </div>
+              <div id="pnlCurveMeta" class="muted-text"></div>
+            </div>
+            <canvas id="pnlCurveCanvas" class="pnl-curve-canvas"></canvas>
+          </div>
+
           <div id="operationLogList" class="operation-log-list"></div>
         </div>
       </section>

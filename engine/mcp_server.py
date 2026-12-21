@@ -16,6 +16,7 @@ if str(ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(ENGINE_DIR))
 
 from core.config import list_strategies, load_strategy
+from core.pnl_log import add_operation_log, add_pnl_record, build_continuous_return_analysis
 from core.run_service import (
     get_run_candidate_evidence,
     get_run_readonly,
@@ -169,6 +170,26 @@ def _tool_get_run_result(run_id: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
+def _tool_record_review_screenshot(
+    screenshot_path: Optional[str] = None,
+    period: Optional[str] = None,
+    return_pct: Optional[str] = None,
+    win_loss_ratio: Optional[str] = None,
+    review_note: str = "",
+) -> Dict[str, Any]:
+    rec = add_pnl_record(
+        period=period,
+        return_pct=return_pct,
+        win_loss_ratio=win_loss_ratio,
+        screenshot_path=screenshot_path,
+        note=review_note,
+    )
+    if review_note.strip():
+        add_operation_log(review_note.strip(), title=f"截图复盘 · {period or '未填区间'}")
+    analysis = build_continuous_return_analysis()
+    return {"ok": True, "record": rec, "continuous_analysis": analysis}
+
+
 TOOLS_SPEC: List[Dict[str, Any]] = [
     {
         "name": "studio_context",
@@ -288,6 +309,25 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "record_review_screenshot",
+        "description": "一张账户截图开始复盘：仅记录截图中明确可见的区间、收益与盈亏比（缺项留空不推算），可选同步写入复盘日志，并返回最新连续收益分析。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "screenshot_path": {"type": "string", "description": "账户截图本地路径（可选）"},
+                "period": {"type": "string", "description": "截图显示的日期或统计区间"},
+                "return_pct": {"type": "string", "description": "截图明确可见的收益率（如 +2.45%），缺项留空"},
+                "win_loss_ratio": {"type": "string", "description": "截图明确可见的盈亏比（如 2.1），缺项留空"},
+                "review_note": {"type": "string", "description": "简短自然语言复盘结论"},
+            },
+        },
+    },
+    {
+        "name": "get_continuous_return_analysis",
+        "description": "纯只读返回基于已录入账户截图串联的连续收益分析（累计收益、胜率、连盈/连亏、最大连续回撤、盈亏比均值）。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
 TOOL_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
@@ -299,6 +339,8 @@ TOOL_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
     "list_runs": list_runs_readonly,
     "search_run_candidate": search_run_candidates_readonly,
     "run_preopen_triage": run_preopen_triage_for_run,
+    "record_review_screenshot": _tool_record_review_screenshot,
+    "get_continuous_return_analysis": lambda **kw: build_continuous_return_analysis(),
 }
 
 RESOURCES_SPEC = [

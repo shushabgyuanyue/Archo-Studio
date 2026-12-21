@@ -47,9 +47,9 @@ metadata:
    - `whatif --date 2026-12-18 --strategy limit-up-tight --version v1.0 --param max_tight_amplitude_pct=12.0`
    - 缺历史分钟/逐笔数据时标记 `不可验证`，绝不拿事后数据补。
 
-5. **盈亏记录与自然语言操作日志**
-   - `pnl record --return-pct "+4.82%" --win-loss-ratio "2.15" --period "2026-12-14 ~ 2026-12-18"`（缺项留空，严禁推算）
-   - `log add --text "早盘看 300750 冲高超 7%，但核对封单与换手未达标，按不做条件放弃追高。"`
+7. **一张账户截图开始复盘与连续收益分析**
+   - 当用户发送账户/收益截图时，Agent **只读取截图中明确可见的日期区间、收益率和盈亏比（缺项必须留空，严禁推算）**，调用 MCP `record_review_screenshot`（或 CLI `pnl record`）落盘，并立刻基于返回的 `continuous_analysis`（累计收益、胜率、连盈/连亏、最大回撤）与用户开展简短复盘，结论同步记入自然语言操作日志。
+   - 查询连续收益分析：MCP `get_continuous_return_analysis` / CLI `pnl analysis`。
 
 ## 强约束（防编造与安全红线）
 - 不预测明日走势，预演只写「触发 → 核对 → 不做条件」情景分支。
