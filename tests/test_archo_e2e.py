@@ -15,8 +15,23 @@ sys.path.insert(0, str(ENGINE_DIR))
 from core.pnl_log import add_operation_log, add_pnl_record
 from core.replay_engine import compare_strategies, run_intraday_replay, run_whatif_simulation
 from core.strategy_engine import run_screening_pipeline
+from core.ths_screener import parse_stocks_from_text
 from core.workspace_store import bootstrap_default_session, remove_from_focus, update_rehearsal_branch
 from studio_ui.server import ArchoHandler
+
+
+def test_parse_ths_visible_table_text():
+    sample = """
+    1\t002261.SZ\t拓维信息\t25.88\t+7.48%
+    2\t603019.SH\t中科曙光\t64.18\t+3.82%
+    000977
+    浪潮信息
+    """
+    parsed = parse_stocks_from_text(sample)
+    assert [x["symbol"] for x in parsed] == ["002261", "603019", "000977"]
+    assert parsed[0]["name"] == "拓维信息"
+    assert parsed[1]["name"] == "中科曙光"
+    assert parsed[2]["name"] == "浪潮信息"
 
 
 def test_stage1_stage2_traceable_and_unverified_not_guessed():

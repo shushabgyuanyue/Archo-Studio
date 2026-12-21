@@ -17,9 +17,12 @@ metadata:
 所有命令通过 `C:\Users\linqz\AppData\Local\Python\bin\python.exe -X utf8 "d:\Archo Studio\engine\archo.py" <子命令>` 执行：
 
 1. **一次任务拿到重点标的（一筛同花顺 + 二筛形态）**
-   - `screen --strategy limit-up-tight --version v1.0 --source iwencai`（在线同花顺问财自然语言选股）
-   - `screen --strategy limit-up-tight --version v1.0 --source file --file <同花顺导出.csv>`（同花顺客户端导出）
-   - `screen --strategy limit-up-tight --version v1.0 --source replay --date 2026-12-18`（历史交易日回放）
+   - **推荐链路（Agent 网页直操，不依赖受限导出按钮）**：
+     1. 用真实浏览器打开 `https://www.iwencai.com`（若遇登录或人机验证交由用户在浏览器中完成，绝不绕过）；
+     2. 输入当前策略 YAML 中 `stage1_ths.query` 的自然语言问句；
+     3. 直接读取首屏已展示的可见标的列表（代码与简称），调用 `screen --strategy limit-up-tight --version v1.0 --source symbols --symbols "002261 拓维信息,603019 中科曙光,..."` 自动拉取日线并跑完二筛与画线；
+   - **剪贴板一键解析**：用户在同花顺网页/客户端 `Ctrl+C` 复制选股结果后，直接执行 `screen --strategy limit-up-tight --version v1.0 --source clipboard`；
+   - **其他模式**：`--source file --file <同花顺导出.csv>`（本地导出文件）或 `--source replay --date 2026-12-18`（历史交易日回放）。
    - 后台严格保留 `stage1_candidates`、`stage2_focus`、`stage2_excluded`、`stage2_unverified`，用户只看一份重点名单，需要时可展开核查原候选与排除理由。
 
 2. **语音讨论与盘前预演（不误改策略原版）**

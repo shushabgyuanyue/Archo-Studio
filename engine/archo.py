@@ -53,6 +53,7 @@ def cmd_screen(args: argparse.Namespace) -> None:
         source=args.source,
         date=args.date,
         file_path=args.file,
+        symbols_text=args.symbols,
     )
     if args.source == "replay":
         rep = run_intraday_replay(
@@ -231,10 +232,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("screen", help="执行一筛（同花顺）+ 二筛（策略形态）")
     sp.add_argument("--strategy", default="limit-up-tight")
     sp.add_argument("--version", default="v1.0")
-    sp.add_argument("--source", choices=["iwencai", "file", "replay"], default="replay")
+    sp.add_argument("--source", choices=["iwencai", "file", "clipboard", "symbols", "replay"], default="replay")
     sp.add_argument("--date", default="2026-12-18")
     sp.add_argument("--time", default="09:42:00")
     sp.add_argument("--file", default=None, help="同花顺导出文件路径（source=file 时必填）")
+    sp.add_argument("--symbols", default=None, help="同花顺网页可见标的文本或代码列表（source=symbols 时必填）")
     sp.set_defaults(func=cmd_screen)
 
     pl = sub.add_parser("plan", help="调整当日盘前重点与预演计划（不改策略原版）")

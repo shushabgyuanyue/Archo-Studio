@@ -425,6 +425,86 @@ def _safe_float(val: Any) -> Optional[float]:
         return None
 
 
+def parse_stocks_from_text(raw_text: str, max_candidates: int = 25) -> List[Dict[str, Any]]:
+    """Extract A-share (symbol, name) candidates from pasted/copied THS iWenCai webpage text or symbol lists."""
+    if not raw_text or not raw_text.strip():
+        return []
+    candidates: List[Dict[str, Any]] = []
+    seen = set()
+
+    # Match 6-digit A-share codes (00xxxx, 30xxxx, 60xxxx, 68xxxx) optionally followed by .SZ/.SH and nearby Chinese/alphanumeric name
+    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    for idx, line in enumerate(lines):
+        # Look for all 6-digit A-share codes on this line
+        for m in re.finditer(r"(?<!\d)((?:00|30|60|68)\d{4})(?:\.(?:SZ|SH|sz|sh))?(?!\d)", line):
+            sym = m.group(1)
+            if sym in seen:
+                continue
+            seen.add(sym)
+            # Try to extract stock short name from the same line (tab/space/comma separated)
+            tokens = [t.strip() for t in re.split(r"[\t,，|]+|\s{2,}|\s+", line) if t.strip()]
+            name = ""
+            for tok in tokens:
+                if sym in tok:
+                    continue
+                if re.search(r"[\u4e00-\u9fff]", tok) and not re.match(r"^[+-]?\d", tok) and len(tok) <= 12:
+                    name = tok
+                    break
+            # If iWenCai table puts code on one line and name on the next line
+            if not name and idx + 1 < len(lines):
+                nxt = lines[idx + 1]
+                if re.search(r"[\u4e00-\u9fff]", nxt) and not re.search(r"(?:00|30|60|68)\d{4}", nxt) and len(nxt) <= 12:
+                    name = nxt
+            candidates.append({
+                "symbol": sym,
+                "name": name or sym,
+                "price": None,
+                "change_pct": None,
+                "amount_raw": None,
+            })
+            if len(candidates) >= max_candidates:
+                return candidates
+    return candidates
+
+
+def screen_from_symbols_text(raw_text: str, source_label: str = "同花顺网页可见结果(直读)", max_candidates: int = 25) -> Dict[str, Any]:
+    """Build Stage-1 candidates from visible THS webpage text / symbol list without using the restricted Export button."""
+    candidates = parse_stocks_from_text(raw_text, max_candidates=max_candidates)
+    return {
+        "ok": bool(candidates),
+        "source": source_label,
+        "query": f"直读文本解析（共识别 {len(candidates)} 只）",
+        "fetched_at": now_iso(),
+        "status": "ok" if candidates else "empty",
+        "error": None if candidates else "未从输入文本中识别到有效 A 股 6 位代码（如 002261、603019）",
+        "candidates": candidates,
+    }
+
+
+def screen_from_clipboard(max_candidates: int = 25) -> Dict[str, Any]:
+    """Read Windows clipboard text copied from THS webpage/client and parse A-share candidates."""
+    import subprocess
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        raw_text = proc.stdout or ""
+    except Exception as exc:
+        return {
+            "ok": False,
+            "source": "同花顺剪贴板直读",
+            "query": "clipboard",
+            "fetched_at": now_iso(),
+            "status": "clipboard_error",
+            "error": f"读取剪贴板失败: {exc}",
+            "candidates": [],
+        }
+    return screen_from_symbols_text(raw_text, source_label="同花顺剪贴板直读", max_candidates=max_candidates)
+
+
 def _gen_bars(
     end_date: str,
     base_price: float,

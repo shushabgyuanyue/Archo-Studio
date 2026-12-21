@@ -12,6 +12,8 @@ from .config import load_strategy, now_iso
 from .ths_screener import (
     ensure_default_replay_pack,
     fetch_daily_klines_eastmoney,
+    screen_from_clipboard,
+    screen_from_symbols_text,
     screen_from_ths_file,
     screen_via_iwencai,
 )
@@ -182,6 +184,7 @@ def run_screening_pipeline(
     source: str = "replay",
     date: str = "2026-12-18",
     file_path: Optional[str] = None,
+    symbols_text: Optional[str] = None,
     rule_overrides: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute Stage 1 (THS) + Stage 2 (Archo deterministic checks) with full traceability."""
@@ -242,8 +245,28 @@ def run_screening_pipeline(
                 "bars": kres.get("bars", []),
                 "data_time": kres.get("fetched_at") if kres.get("ok") else "未获取",
             })
+    elif source in ("clipboard", "symbols"):
+        max_c = int((strategy.get("stage1_ths") or {}).get("max_candidates", 25))
+        if source == "clipboard":
+            res = screen_from_clipboard(max_candidates=max_c)
+        else:
+            res = screen_from_symbols_text(symbols_text or "", max_candidates=max_c)
+        stage1_meta["source_label"] = res["source"]
+        stage1_meta["ok"] = res["ok"]
+        stage1_meta["error"] = res["error"]
+        for c in res.get("candidates", []):
+            kres = fetch_daily_klines_eastmoney(c["symbol"])
+            raw_stocks.append({
+                "symbol": c["symbol"],
+                "name": c.get("name") or kres.get("name") or c["symbol"],
+                "price": c.get("price"),
+                "change_pct": c.get("change_pct"),
+                "ths_stage1_reason": f"{res['source']}命中",
+                "bars": kres.get("bars", []),
+                "data_time": kres.get("fetched_at") if kres.get("ok") else "未获取",
+            })
     else:
-        raise ValueError(f"不支持的筛选来源: {source}（可选 iwencai / file / replay）")
+        raise ValueError(f"不支持的筛选来源: {source}（可选 iwencai / file / clipboard / symbols / replay）")
 
     focus: List[Dict[str, Any]] = []
     excluded: List[Dict[str, Any]] = []
