@@ -2,10 +2,15 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .env
+.env.*
+*.key
+*.pem
+*cookie*
 .venv/
 *.log
-data/sessions/current_session.json
+data/runs/
+data/cache/
+data/sessions/
 data/pnl/uploads/
 data/browser_profile/
 data/exports/
-data/cache/

@@ -1,146 +1,269 @@
-                      
+"""Archo Studio MCP Server (JSON-RPC 2.0 over stdio).
+
+Focused on the single-run screening pipeline shared with CLI & read-only Studio UI:
+  run_screen -> get_run_candidates -> submit_stage2_judgments -> get_run_result / list_runs
+Strategy parameters come strictly from `skills/strategies/<id>/<version>.yaml` + `SKILL.md`.
+"""
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 ENGINE_DIR = Path(__file__).resolve().parent
 if str(ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(ENGINE_DIR))
 
-from core.studio_agent_api import (
-    backtest_compare_core,
-    backtest_compare_presets,
-    market_get_kline_bundle,
-    market_screen,
-    rehearsal_save,
-    rehearsal_settle,
-    studio_context,
-    studio_get_state,
-    studio_set_state,
+from core.config import list_strategies, load_strategy
+from core.run_service import (
+    get_run_candidate_evidence,
+    get_run_readonly,
+    list_runs_readonly,
+    start_screening_run,
+    submit_stage2_judgments,
 )
 
 SERVER_INFO = {"name": "archo-studio", "version": "2.1.0"}
 PROTOCOL_VERSION = "2024-11-05"
 
+
+def _tool_studio_context(
+    strategy_id: Optional[str] = None,
+    version: Optional[str] = None,
+    include_playbook: bool = True,
+) -> Dict[str, Any]:
+    """Read available versioned strategies and target strategy YAML + SKILL.md (pure read-only)."""
+    strategies = list_strategies()
+    sid = strategy_id or "limit-up-tight"
+    ver = version
+    if not ver:
+        match = next((s for s in strategies if s["id"] == sid), None)
+        if match and match.get("versions"):
+            ver = match["versions"][-1]["version"]
+        else:
+            ver = "v1.0"
+
+    st = load_strategy(sid, ver)
+    latest_info = list_runs_readonly(limit=5)
+    out: Dict[str, Any] = {
+        "ok": True,
+        "strategy_id": st["id"],
+        "strategy_name": st.get("name", st["id"]),
+        "strategy_version": st.get("version", ver),
+        "stage1_ths": st.get("stage1_ths") or {},
+        "stage2_rules": st.get("stage2_rules") or {},
+        "available_strategies": [
+            {"id": s["id"], "name": s["name"], "versions": [v["version"] for v in s["versions"]]}
+            for s in strategies
+        ],
+        "latest_run_id": latest_info.get("latest_run_id"),
+        "latest_success_run_id": latest_info.get("latest_success_run_id"),
+    }
+    if include_playbook:
+        skill_path = st.get("skill_md_path")
+        if skill_path and Path(skill_path).exists():
+            out["playbook_md"] = Path(skill_path).read_text(encoding="utf-8")
+        else:
+            out["playbook_md"] = ""
+    return out
+
+
+def _tool_run_screen(
+    strategy_id: str = "limit-up-tight",
+    version: Optional[str] = None,
+    source_mode: str = "iwencai_live",
+    trade_date: Optional[str] = None,
+    import_file: Optional[str] = None,
+    import_text: Optional[str] = None,
+    idempotency_key: Optional[str] = None,
+    auto_finalize: bool = True,
+) -> Dict[str, Any]:
+    res = start_screening_run(
+        strategy_id=strategy_id,
+        version=version,
+        source_mode=source_mode,
+        trade_date=trade_date,
+        import_file=import_file,
+        import_text=import_text,
+        idempotency_key=idempotency_key,
+        auto_finalize=auto_finalize,
+    )
+    run = res["run"]
+    focus = [
+        {
+            "symbol": c["symbol"],
+            "name": c["name"],
+            "decision": c["decision"],
+            "short_reason": c["short_reason"],
+            "evidence_refs": c.get("evidence_refs") or [],
+        }
+        for c in run.get("candidates", [])
+        if c["decision"] == "入选"
+    ]
+    return {
+        "ok": res["ok"],
+        "deduplicated": res.get("deduplicated", False),
+        "run_id": res["run_id"],
+        "status": run.get("status"),
+        "status_label": run.get("status_label"),
+        "error": run.get("error"),
+        "strategy_id": run["strategy"]["id"],
+        "strategy_version": run["strategy"]["version"],
+        "source_mode": run["stage1"]["source_mode"],
+        "source_label": run["stage1"]["source_label"],
+        "is_demo": bool(run.get("is_demo")),
+        "data_as_of": run.get("data_as_of"),
+        "counts": run.get("counts"),
+        "focus": focus,
+    }
+
+
+def _tool_get_run_result(run_id: Optional[str] = None) -> Dict[str, Any]:
+    res = get_run_readonly(run_id=run_id)
+    if not res.get("ok") or res.get("empty"):
+        return res
+    run = res["run"]
+    # Strip raw OHLCV bars array from compact MCP summary to keep token usage lean
+    compact_candidates = [
+        {k: v for k, v in c.items() if k != "bars"}
+        for c in run.get("candidates", [])
+    ]
+    return {
+        "ok": True,
+        "run_id": run["run_id"],
+        "status": run.get("status"),
+        "status_label": run.get("status_label"),
+        "error": run.get("error"),
+        "strategy": {
+            "id": run["strategy"]["id"],
+            "name": run["strategy"]["name"],
+            "version": run["strategy"]["version"],
+        },
+        "source_mode": run["stage1"]["source_mode"],
+        "source_label": run["stage1"]["source_label"],
+        "is_demo": bool(run.get("is_demo")),
+        "data_as_of": run.get("data_as_of"),
+        "counts": run.get("counts"),
+        "candidates": compact_candidates,
+        "previous_success": res.get("previous_success"),
+    }
+
+
 TOOLS_SPEC: List[Dict[str, Any]] = [
     {
         "name": "studio_context",
-        "description": "一次读取运行态(短线情绪/激活策略/预设档位)、3核心策略概览及目标策略说明书(SKILL.md)。Agent 开工首选入口。",
+        "description": "读取版本化策略配置(YAML)与策略判断说明书(SKILL.md)及最近运行索引（纯只读）。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "strategy_id": {"type": "string", "description": "可选，指定读取哪个策略说明书；留空读当前激活策略"},
+                "strategy_id": {"type": "string", "description": "策略 ID，默认 limit-up-tight"},
+                "version": {"type": "string", "description": "策略版本号，如 v1.2"},
                 "include_playbook": {"type": "boolean", "default": True},
             },
         },
     },
     {
-        "name": "studio_set_state",
-        "description": "切换短线市场情绪(强情绪/分歧轮动/退潮冰点)、激活策略或预设档位(strict/balanced/loose)。",
+        "name": "run_screen",
+        "description": "发起一次完整筛选运行（问财一筛 → 程序数值门禁二筛 → 原子保存 run_id）。一筛唯一来源为同花顺问财（iwencai_live / iwencai_import / demo），绝不切换东方财富或伪造数据。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "market_mood": {"type": "string", "enum": ["强情绪", "分歧轮动", "退潮冰点"]},
-                "active_strategy": {"type": "string"},
-                "active_preset": {"type": "string", "enum": ["strict", "balanced", "loose"]},
-                "note": {"type": "string"},
+                "strategy_id": {"type": "string", "default": "limit-up-tight"},
+                "version": {"type": "string", "description": "锁定策略版本号（从策略目录读取）"},
+                "source_mode": {
+                    "type": "string",
+                    "enum": ["iwencai_live", "iwencai_import", "demo"],
+                    "default": "iwencai_live",
+                },
+                "trade_date": {"type": "string", "description": "可选交易日期 YYYY-MM-DD"},
+                "import_file": {"type": "string", "description": "source_mode=iwencai_import 时的问财导出文件路径"},
+                "import_text": {"type": "string", "description": "source_mode=iwencai_import 时的问财导出文本"},
+                "idempotency_key": {"type": "string", "description": "幂等键，重复提交返回同一 run_id"},
+                "auto_finalize": {"type": "boolean", "default": True},
             },
         },
     },
     {
-        "name": "market_screen",
-        "description": "执行免费自然语言选股初筛，返回候选股票池。",
+        "name": "get_run_candidates",
+        "description": "按 run_id 读取候选标的的精简 K 线、关键位、问财原始证据及策略 SKILL.md，供 Agent 做形态二筛判断（纯只读）。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string"},
-                "limit": {"type": "integer", "default": 12},
+                "run_id": {"type": "string"},
+                "symbol": {"type": "string", "description": "可选，只看单个 6 位代码"},
+                "tail_bars": {"type": "integer", "default": 10},
+                "include_playbook": {"type": "boolean", "default": True},
             },
-            "required": ["query"],
+            "required": ["run_id"],
         },
     },
     {
-        "name": "market_get_kline_bundle",
-        "description": "低耗返回单股技术关键位(强压力/箱体/支撑/均线/量比)与近8日精简K线，供Agent做二筛研判。",
+        "name": "submit_stage2_judgments",
+        "description": "提交 Agent 按策略 Skill 完成的二筛判断（入选 / 排除 / 待核实、短理由、证据引用），原子写入对应 run_id。缺 K 线数据强制待核实，旧任务晚完成不覆盖新任务。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "6位A股代码"},
-                "strategy_id": {"type": "string"},
-                "tail_bars": {"type": "integer", "default": 8},
+                "run_id": {"type": "string"},
+                "judgments": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "symbol": {"type": "string"},
+                            "decision": {"type": "string", "enum": ["入选", "排除", "待核实"]},
+                            "short_reason": {"type": "string"},
+                            "evidence_refs": {"type": "array", "items": {"type": "string"}},
+                            "still_to_confirm": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["symbol", "decision", "short_reason"],
+                    },
+                },
+                "finalize": {"type": "boolean", "default": True},
             },
-            "required": ["symbol"],
+            "required": ["run_id", "judgments"],
         },
     },
     {
-        "name": "rehearsal_save",
-        "description": "保存操作预演单到本地紧凑归档(仅操作预演，不执行实盘交易)。",
+        "name": "get_run_result",
+        "description": "按 run_id（留空取最新）纯只读查询运行进度、重点名单、证据与失败状态。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string"},
-                "name": {"type": "string"},
-                "trigger_cond": {"type": "string"},
-                "entry_zone": {"type": "string"},
-                "stop_loss": {"type": "number"},
-                "target_1": {"type": "number"},
-                "target_2": {"type": "number"},
-                "thesis": {"type": "string"},
-                "strategy_id": {"type": "string"},
-                "preset": {"type": "string", "enum": ["strict", "balanced", "loose"]},
-                "date": {"type": "string"},
+                "run_id": {"type": "string"},
             },
-            "required": ["symbol", "name", "trigger_cond", "entry_zone", "stop_loss", "target_1", "thesis"],
         },
     },
     {
-        "name": "rehearsal_settle",
-        "description": "收盘后用真实日K自动给操作预演单判卷(T+1冲高溢价/T+3收益/止损触发)并更新归档。",
-        "inputSchema": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "backtest_compare_core",
-        "description": "横向对比3个核心短线策略(T+1冲高/T+3胜率/盈亏比/止损率)，结合当前情绪推荐最优策略。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"sample_limit": {"type": "integer", "default": 2}},
-        },
-    },
-    {
-        "name": "backtest_compare_presets",
-        "description": "对指定核心策略跑 strict/balanced/loose 三档预设对比回溯，判断是否需要微调指标。",
+        "name": "list_runs",
+        "description": "纯只读列出本地已保存的筛选运行列表（run_id、策略版本、来源、状态）。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "strategy_id": {"type": "string"},
-                "sample_limit": {"type": "integer", "default": 2},
+                "limit": {"type": "integer", "default": 20},
             },
         },
     },
 ]
 
 TOOL_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
-    "studio_context": studio_context,
-    "studio_set_state": studio_set_state,
-    "market_screen": market_screen,
-    "market_get_kline_bundle": market_get_kline_bundle,
-    "rehearsal_save": rehearsal_save,
-    "rehearsal_settle": lambda **kw: rehearsal_settle(),
-    "backtest_compare_core": backtest_compare_core,
-    "backtest_compare_presets": backtest_compare_presets,
+    "studio_context": _tool_studio_context,
+    "run_screen": _tool_run_screen,
+    "get_run_candidates": get_run_candidate_evidence,
+    "submit_stage2_judgments": submit_stage2_judgments,
+    "get_run_result": _tool_get_run_result,
+    "list_runs": list_runs_readonly,
 }
 
 RESOURCES_SPEC = [
-    {"uri": "archo://state", "name": "Studio Active State", "mimeType": "application/json"},
-    {"uri": "archo://archive/core-summary", "name": "3-Core Short-Term Comparison", "mimeType": "application/json"},
-    {"uri": "archo://rehearsals", "name": "Rehearsal Tickets Archive", "mimeType": "application/json"},
+    {"uri": "archo://runs/latest", "name": "Latest Screening Run (Read-Only)", "mimeType": "application/json"},
+    {"uri": "archo://runs", "name": "Persisted Screening Runs Index (Read-Only)", "mimeType": "application/json"},
 ]
+
 
 def _compact_json(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
 
 def handle_request(req: Dict[str, Any]) -> Dict[str, Any] | None:
     method = req.get("method", "")
@@ -180,12 +303,10 @@ def handle_request(req: Dict[str, Any]) -> Dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": RESOURCES_SPEC}}
     if method == "resources/read":
         uri = params.get("uri", "")
-        if uri == "archo://state":
-            data = studio_get_state()
-        elif uri == "archo://archive/core-summary":
-            data = backtest_compare_core()
-        elif uri == "archo://rehearsals":
-            data = rehearsal_settle()
+        if uri == "archo://runs/latest":
+            data = _tool_get_run_result()
+        elif uri == "archo://runs":
+            data = list_runs_readonly()
         else:
             return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"Unknown resource: {uri}"}}
         return {
@@ -194,6 +315,7 @@ def handle_request(req: Dict[str, Any]) -> Dict[str, Any] | None:
             "result": {"contents": [{"uri": uri, "mimeType": "application/json", "text": _compact_json(data)}]},
         }
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
+
 
 def main() -> None:
     for line in sys.stdin:
@@ -208,6 +330,7 @@ def main() -> None:
         if resp is not None:
             sys.stdout.write(_compact_json(resp) + "\n")
             sys.stdout.flush()
+
 
 if __name__ == "__main__":
     main()

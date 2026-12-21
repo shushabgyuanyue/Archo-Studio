@@ -1,323 +1,436 @@
+/* Archo Studio — 纯只读单次运行策略工作台控制器
+ * 保证：打开或刷新仅调用 GET /api/runs/...，不联网取行情、不跑回测、不写归档；
+ * 切换标的与刷新状态保留当前滚动位置和图表缩放窗口。
+ */
 (() => {
-  let SNAP = null;
-  let currentView = "project";
-  let selectedSymbol = null;
+  const $ = (id) => document.getElementById(id);
 
-  const fmtPct = (v) => (v === null || v === undefined ? "--" : `${v >= 0 ? "+" : ""}${Number(v).toFixed(2)}%`);
-  const pctCls = (v) => (v === null || v === undefined ? "" : v >= 0 ? "pos" : "neg");
+  const state = {
+    view: "view-workbench",
+    runId: new URLSearchParams(window.location.search).get("run_id") || null,
+    run: null,
+    runs: [],
+    previousSuccess: null,
+    lastUpdatedAt: null,
+    decisionFilter: "入选",
+    searchQuery: "",
+    selectedSymbol: null,
+    // Per-symbol chart zoom window { count } preserved across refreshes
+    zoomBySymbol: {},
+  };
 
-  async function loadSnapshot() {
-    if (window.__ARCHO_SNAPSHOT__) {
-      SNAP = window.__ARCHO_SNAPSHOT__;
-    } else {
-      const resp = await fetch("/api/agent-studio");
-      SNAP = await resp.json();
-    }
-    if (!selectedSymbol) {
-      const tickets = SNAP.rehearsals || [];
-      selectedSymbol = (tickets[0] && tickets[0].symbol) || Object.keys(SNAP.charts || {})[0] || null;
-    }
-    renderAll();
+  function fmtPct(v) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return "未获取";
+    const n = Number(v);
+    return (n > 0 ? "+" : "") + n.toFixed(2) + "%";
   }
 
-  async function updateState(patch) {
-    if (window.__ARCHO_SNAPSHOT__) {
-      if (patch.market_mood) SNAP.state.market_mood = patch.market_mood;
-      if (patch.active_strategy) SNAP.state.active_strategy = patch.active_strategy;
-      if (patch.active_preset) SNAP.state.active_preset = patch.active_preset;
-      renderAll();
+  function pctClass(v) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return "pct-flat";
+    const n = Number(v);
+    return n > 0 ? "pct-up" : n < 0 ? "pct-down" : "pct-flat";
+  }
+
+  async function apiGet(url) {
+    const r = await fetch(url, { cache: "no-store" });
+    return r.json();
+  }
+
+  function renderTopBar() {
+    const run = state.run;
+    const sel = $("runSelect");
+    const prevVal = sel.value;
+    sel.innerHTML = "";
+    if (!state.runs.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "暂无运行记录";
+      sel.appendChild(opt);
+    } else {
+      state.runs.forEach((r) => {
+        const opt = document.createElement("option");
+        opt.value = r.run_id;
+        opt.textContent = `${r.trade_date || "--"} · ${r.source_label} · ${r.run_id.slice(-6)}`;
+        sel.appendChild(opt);
+      });
+      sel.value = (run && run.run_id) || prevVal || state.runs[0].run_id;
+    }
+
+    const srcEl = $("sourceBadge");
+    if (!run) {
+      srcEl.classList.add("hidden");
+      $("strategyBadge").textContent = "未加载运行";
+      $("dataAsOfText").textContent = "数据截至：--";
+      $("runStatusPill").textContent = "等待任务";
+      $("runStatusPill").className = "status-pill";
       return;
     }
-    await fetch("/api/studio-state", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    await loadSnapshot();
+
+    const sm = (run.stage1 && run.stage1.source_mode) || "";
+    srcEl.className = "source-badge " + (sm === "iwencai_live" ? "src-live" : sm === "iwencai_import" ? "src-import" : "src-demo");
+    srcEl.textContent = (run.stage1 && run.stage1.source_label) || "--";
+
+    const st = run.strategy || {};
+    $("strategyBadge").textContent = `${st.name || st.id || "--"} ${st.version || ""}`.trim();
+    $("dataAsOfText").textContent = `数据截至：${run.data_as_of || "未获取"}`;
+
+    const stPill = $("runStatusPill");
+    stPill.textContent = run.status_label || run.status || "--";
+    stPill.className =
+      "status-pill " +
+      (run.status === "completed" ? "st-ok" : run.status === "failed" ? "st-fail" : "st-wait");
   }
 
-  function renderMoodBar() {
-    const mood = SNAP.state.market_mood;
-    document.querySelectorAll(".mood-pill").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.mood === mood);
-    });
+  function renderFailedBanner() {
+    const run = state.run;
+    const banner = $("failedBanner");
+    if (!run || run.status !== "failed") {
+      banner.classList.add("hidden");
+      return;
+    }
+    banner.classList.remove("hidden");
+    $("failedBannerTitle").textContent = `本次运行（${run.trade_date || "--"} · ${run.stage1?.source_label || "--"}）${run.status_label || "失败"}`;
+    $("failedBannerError").textContent = run.error || "问财未取得结果";
+
+    const btn = $("btnOpenPrevSuccess");
+    const prev = state.previousSuccess;
+    if (prev) {
+      btn.classList.remove("hidden");
+      btn.textContent = `查看上一份成功结果（${prev.trade_date} · ${prev.source_label} · ${prev.status_label}）`;
+      btn.onclick = () => loadRun(prev.run_id, true);
+    } else {
+      btn.classList.add("hidden");
+    }
   }
 
-  function renderProjectRail() {
-    const rows = SNAP.core_comparison.rows || [];
-    const activeSid = SNAP.state.active_strategy;
-    const recSid = SNAP.core_comparison.recommended;
-    document.getElementById("coreCount").textContent = `${rows.length} 个`;
-    document.getElementById("moodAdvice").textContent = SNAP.core_comparison.reason || "";
+  function renderWatchlist() {
+    const run = state.run;
+    const scrollEl = $("watchlistScroll");
+    const prevScroll = scrollEl.scrollTop;
+    const listEl = $("candidateList");
+    listEl.innerHTML = "";
 
-    const container = document.getElementById("projectList");
-    container.innerHTML = rows
-      .map((r) => {
-        const isAct = r.strategy_id === activeSid;
-        const isRec = r.strategy_id === recSid;
-        return `
-          <div class="proj-card ${isAct ? "active" : ""}" data-sid="${r.strategy_id}">
-            <div class="proj-top">
-              <span class="proj-name">${r.display_name}</span>
-              ${isRec ? '<span class="proj-badge">当前最优</span>' : ""}
-            </div>
-            <div class="proj-metrics">
-              <div class="pm-item"><span class="pm-k">T+1冲高</span><span class="pm-v ${pctCls(r.t1_prem_avg)}">${fmtPct(r.t1_prem_avg)}</span></div>
-              <div class="pm-item"><span class="pm-k">T+3胜率</span><span class="pm-v">${r.t3_win_rate}%</span></div>
-              <div class="pm-item"><span class="pm-k">T+3均收益</span><span class="pm-v ${pctCls(r.t3_avg_ret)}">${fmtPct(r.t3_avg_ret)}</span></div>
-            </div>
-          </div>`;
-      })
-      .join("");
+    if (!run) {
+      $("cntFocus").textContent = "0";
+      $("cntUnverified").textContent = "0";
+      $("cntExcluded").textContent = "0";
+      $("stage1CountText").textContent = "一筛候选：0 只";
+      return;
+    }
 
-    container.querySelectorAll(".proj-card").forEach((el) => {
-      el.addEventListener("click", () => {
-        const sid = el.dataset.sid;
-        const row = rows.find((x) => x.strategy_id === sid);
-        const firstTicket = (SNAP.rehearsals || []).find((t) => t.strategy_id === sid);
-        if (firstTicket && SNAP.charts[firstTicket.symbol]) {
-          selectedSymbol = firstTicket.symbol;
-        } else if (row && row.samples && row.samples[0] && SNAP.charts[row.samples[0].sym]) {
-          selectedSymbol = row.samples[0].sym;
-        }
-        updateState({ active_strategy: sid, note: "工作台切换策略工程" });
-      });
-    });
-  }
+    const counts = run.counts || {};
+    $("cntFocus").textContent = String(counts.focus || 0);
+    $("cntUnverified").textContent = String(counts.unverified || 0);
+    $("cntExcluded").textContent = String(counts.excluded || 0);
+    $("stage1CountText").textContent = `一筛候选：${counts.stage1_candidates || 0} 只`;
 
-  function renderProjectBar() {
-    const activeSid = SNAP.state.active_strategy;
-    const activePreset = SNAP.state.active_preset || "balanced";
-    const row = (SNAP.core_comparison.rows || []).find((r) => r.strategy_id === activeSid) || {};
-    document.getElementById("activeProjectTitle").textContent = row.display_name || activeSid;
-    document.getElementById("activeProjectPath").textContent = `strategies/${activeSid}/strategy.md`;
+    const q = state.searchQuery.trim().toLowerCase();
+    const items = (run.candidates || []).filter(
+      (c) =>
+        c.decision === state.decisionFilter &&
+        (!q || c.symbol.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
+    );
 
-    const presetData = (SNAP.all_presets && SNAP.all_presets[activeSid]) || { presets: [] };
-    const strip = document.getElementById("presetStrip");
-    strip.innerHTML = (presetData.presets || [])
-      .map((p) => {
-        const isAct = p.preset === activePreset;
-        return `
-          <button class="preset-pill ${isAct ? "active" : ""}" data-preset="${p.preset}">
-            <span>${p.preset_label}</span>
-            <span class="preset-stat">胜率 ${p.t3_win_rate}% · ${fmtPct(p.t3_avg_ret)}</span>
-          </button>`;
-      })
-      .join("");
+    if (!items.length) {
+      listEl.innerHTML = `<div class="muted-text" style="padding:10px 6px;">当前分类暂无标的</div>`;
+      return;
+    }
 
-    strip.querySelectorAll(".preset-pill").forEach((btn) => {
+    items.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "stock-row" + (state.selectedSymbol === c.symbol ? " active" : "");
+      btn.innerHTML = `
+        <div class="stock-row-top">
+          <span class="stock-row-left">
+            <span class="stock-row-name">${c.name}</span>
+            <span class="stock-row-code">${c.symbol}</span>
+          </span>
+          <span class="stock-row-pct ${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</span>
+        </div>
+        <div class="stock-row-reason">${c.short_reason || ""}</div>
+      `;
       btn.addEventListener("click", () => {
-        updateState({ active_preset: btn.dataset.preset, note: "切换预设微调档位" });
+        state.selectedSymbol = c.symbol;
+        renderWatchlist();
+        renderDetail();
+        closeDrawers();
       });
+      listEl.appendChild(btn);
     });
+
+    scrollEl.scrollTop = prevScroll;
   }
 
-  function renderChartAndLevels() {
-    const chartObj = (SNAP.charts || {})[selectedSymbol] || Object.values(SNAP.charts || {})[0];
-    if (!chartObj) return;
-    selectedSymbol = chartObj.symbol;
+  function findActiveCandidate() {
+    const run = state.run;
+    if (!run || !(run.candidates || []).length) return null;
+    let found = (run.candidates || []).find((c) => c.symbol === state.selectedSymbol);
+    if (!found) {
+      found = (run.candidates || []).find((c) => c.decision === state.decisionFilter) || run.candidates[0];
+      state.selectedSymbol = found.symbol;
+    }
+    return found;
+  }
 
-    const bars = chartObj.bars || [];
-    const last = bars[bars.length - 1] || {};
-    const prev = bars[bars.length - 2] || last;
-    const pct = last.pct_chg !== undefined ? last.pct_chg : prev.close ? ((last.close / prev.close - 1) * 100) : 0;
+  function drawChartForCandidate(cand) {
+    const canvas = $("mainChartCanvas");
+    const emptyEl = $("chartEmptyState");
+    const allBars = (cand && cand.bars) || [];
 
-    document.getElementById("chartStockName").textContent = chartObj.name;
-    document.getElementById("chartStockCode").textContent = chartObj.symbol;
-    document.getElementById("chartStockPrice").textContent = Number(last.close || 0).toFixed(2);
-    const pctEl = document.getElementById("chartStockPct");
-    pctEl.textContent = fmtPct(pct);
-    pctEl.className = `stock-pct ${pctCls(pct)}`;
+    if (!allBars.length) {
+      emptyEl.classList.remove("hidden");
+      $("chartEmptyTitle").textContent = `${cand.name}（${cand.symbol}）未获取完整 K 线`;
+      $("chartEmptySub").textContent = cand.exclude_reason || "缺数据按规则标为待核实，不猜测、不用 0 替代。";
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      $("zoomHint").textContent = "无 K 线";
+      return;
+    }
 
-    const canvas = document.getElementById("mainChart");
+    emptyEl.classList.add("hidden");
+    const z = state.zoomBySymbol[cand.symbol];
+    const visCount = z ? Math.max(10, Math.min(allBars.length, z.count)) : allBars.length;
+    const sliced = allBars.slice(allBars.length - visCount);
+    $("zoomHint").textContent = visCount < allBars.length ? `近 ${visCount} 日（滚轮缩放）` : `全部 ${allBars.length} 日（滚轮缩放）`;
+
     ArchoChart.draw(canvas, {
-      bars,
-      annotations: chartObj.annotations || [],
+      bars: sliced,
+      annotations: cand.annotations || [],
       period: "daily",
     });
-
-    const ticket = (SNAP.rehearsals || []).find((t) => t.symbol === chartObj.symbol);
-    const sum = chartObj.summary || {};
-    const resVal = ticket ? `${ticket.target_1}${ticket.target_2 ? " / " + ticket.target_2 : ""}` : (sum.strong_resistance || "--");
-    const entryVal = ticket ? ticket.entry_zone : (sum.short_resistance ? `箱体 ${sum.short_resistance}` : "--");
-    const supVal = ticket ? `${ticket.stop_loss}` : (sum.support_1 || "--");
-
-    document.getElementById("levelCards").innerHTML = `
-      <div class="level-box res">
-        <div class="level-k">强压力 / 兑现目标</div>
-        <div class="level-v pos">${resVal}</div>
-        <div class="level-sub">${ticket ? "T+1~T+3 预演目标位" : "前高与压力带"}</div>
-      </div>
-      <div class="level-box entry">
-        <div class="level-k">计划介入区 / 触发位</div>
-        <div class="level-v">${entryVal}</div>
-        <div class="level-sub">${ticket ? ticket.trigger_cond : "关注量价配合确认"}</div>
-      </div>
-      <div class="level-box sup">
-        <div class="level-k">防守止损底线</div>
-        <div class="level-v neg">${supVal}</div>
-        <div class="level-sub">有效跌破即判定预演失效</div>
-      </div>
-    `;
   }
 
-  function renderTicketsAndSamples() {
-    const tickets = SNAP.rehearsals || [];
-    const list = document.getElementById("ticketList");
-    list.innerHTML = tickets
-      .map((t) => {
-        const isAct = t.symbol === selectedSymbol;
-        const stText =
-          t.t1_prem !== null && t.t1_prem !== undefined
-            ? `T+1 ${fmtPct(t.t1_prem)}`
-            : "待收盘判卷";
-        return `
-          <div class="ticket-card ${isAct ? "active" : ""}" data-sym="${t.symbol}">
-            <div class="ticket-top">
-              <span class="ticket-stock">${t.name} <span style="color:var(--muted);font-weight:500">${t.symbol}</span></span>
-              <span class="ticket-status ${t.t1_prem > 0 ? "pos" : ""}">${stText}</span>
-            </div>
-            <div class="ticket-levels">
-              <span>介入 ${t.entry_zone}</span>
-              <span class="neg">止损 ${t.stop_loss}</span>
-              <span class="pos">目标 ${t.target_1}</span>
-            </div>
-            <div class="ticket-thesis">${t.thesis}</div>
-          </div>`;
-      })
-      .join("");
+  function renderDetail() {
+    const run = state.run;
+    const emptyRun = $("emptyRunState");
+    const grid = $("workbenchGrid");
 
-    list.querySelectorAll(".ticket-card").forEach((el) => {
-      el.addEventListener("click", () => {
-        selectedSymbol = el.dataset.sym;
-        renderChartAndLevels();
-        renderTicketsAndSamples();
-      });
-    });
+    if (!run) {
+      emptyRun.classList.remove("hidden");
+      grid.classList.add("hidden");
+      return;
+    }
+    emptyRun.classList.add("hidden");
+    grid.classList.remove("hidden");
+    $("runIdFoot").textContent = `run_id：${run.run_id}`;
 
-    const activeRow = (SNAP.core_comparison.rows || []).find((r) => r.strategy_id === SNAP.state.active_strategy);
-    document.getElementById("sampleWindow").textContent = (activeRow && activeRow.window) || "--";
-    const sList = document.getElementById("sampleList");
-    sList.innerHTML = ((activeRow && activeRow.samples) || [])
-      .map((s) => {
-        const hasChart = Boolean((SNAP.charts || {})[s.sym]);
-        return `
-          <div class="sample-row ${s.sym === selectedSymbol ? "active" : ""}" data-sym="${s.sym}" style="${hasChart ? "" : "opacity:0.65;cursor:default"}">
-            <span><strong>${s.name}</strong> ${s.sym} · ${s.date.slice(5)}</span>
-            <span class="${pctCls(s.t3_ret ?? s.t1_prem)}" style="font-weight:700">
-              ${s.t3_ret !== null ? "T+3 " + fmtPct(s.t3_ret) : "T+1 " + fmtPct(s.t1_prem)}
-            </span>
-          </div>`;
-      })
-      .join("");
+    const cand = findActiveCandidate();
+    if (!cand) {
+      $("activeStockName").textContent = "无候选标的";
+      $("activeStockCode").textContent = "------";
+      $("activeDecisionBadge").textContent = run.status_label || "--";
+      $("activeDecisionBadge").className = "decision-badge";
+      $("activeStockPrice").textContent = "--";
+      $("activeStockPct").textContent = "--";
+      $("activeStockTime").textContent = `数据截至：${run.data_as_of || "--"}`;
+      $("chartEmptyState").classList.remove("hidden");
+      $("chartEmptyTitle").textContent = run.error || "本次运行无候选标的";
+      $("chartEmptySub").textContent = "请查看顶栏运行状态或切换其他已保存的 run_id。";
+      $("whyBodyText").textContent = run.error || "--";
+      $("evidenceRefsList").innerHTML = "";
+      $("stillConfirmList").innerHTML = "";
+      renderRawEvidence(run, null);
+      return;
+    }
 
-    sList.querySelectorAll(".sample-row").forEach((el) => {
-      el.addEventListener("click", () => {
-        if ((SNAP.charts || {})[el.dataset.sym]) {
-          selectedSymbol = el.dataset.sym;
-          renderChartAndLevels();
-          renderTicketsAndSamples();
+    $("activeStockName").textContent = cand.name;
+    $("activeStockCode").textContent = cand.symbol;
+    const db = $("activeDecisionBadge");
+    db.textContent = cand.decision;
+    db.className =
+      "decision-badge " +
+      (cand.decision === "入选" ? "d-focus" : cand.decision === "待核实" ? "d-unverified" : "d-excluded");
+
+    $("activeStockPrice").textContent =
+      cand.latest_price !== null && cand.latest_price !== undefined ? Number(cand.latest_price).toFixed(2) : "未获取";
+    const pctEl = $("activeStockPct");
+    pctEl.textContent = fmtPct(cand.change_pct);
+    pctEl.className = "stock-pct " + pctClass(cand.change_pct);
+    $("activeStockTime").textContent = `K线截至：${cand.data_time || "未获取"}`;
+
+    drawChartForCandidate(cand);
+
+    // 右侧证据栏（保留滚动位置）
+    const evScroll = $("evidenceScroll");
+    const prevEvTop = evScroll.scrollTop;
+
+    $("whyHeading").textContent = cand.decision === "入选" ? "为什么入选" : cand.decision === "排除" ? "为什么排除" : "为何待核实";
+    $("whyBodyText").textContent = cand.why_included || cand.exclude_reason || cand.short_reason || "--";
+
+    const refsEl = $("evidenceRefsList");
+    refsEl.innerHTML = (cand.evidence_refs || []).map((r) => `<li>${r}</li>`).join("");
+
+    const cfEl = $("stillConfirmList");
+    const confirms = cand.still_to_confirm || [];
+    cfEl.innerHTML = confirms.length
+      ? confirms.map((x) => `<li>${x}</li>`).join("")
+      : '<li class="muted-text">暂无额外待核实项</li>';
+
+    renderRawEvidence(run, cand);
+    evScroll.scrollTop = prevEvTop;
+  }
+
+  function renderRawEvidence(run, cand) {
+    const s1 = run.stage1 || {};
+    $("rawSourceVal").textContent = `${s1.source_label || "--"}（${s1.source_mode || "--"}）`;
+    $("rawTimeVal").textContent = s1.queried_at || "--";
+    $("rawQueryVal").textContent = s1.query || "--";
+    const raw = (cand && cand.stage1_raw) || {};
+    $("rawCandVal").textContent = cand
+      ? raw.ths_stage1_reason || `${cand.name} (${cand.symbol})`
+      : "无";
+  }
+
+  async function loadRun(runId = null, force = false) {
+    const target = runId ? `/api/runs/${encodeURIComponent(runId)}` : "/api/runs/latest";
+    const qs = !force && state.lastUpdatedAt && (!runId || runId === (state.run && state.run.run_id))
+      ? `?since_updated=${encodeURIComponent(state.lastUpdatedAt)}`
+      : "";
+    try {
+      const res = await apiGet(target + qs);
+      if (!res.ok) return;
+      if (res.unchanged) return;
+
+      const prevRunId = state.run && state.run.run_id;
+      state.run = res.run || null;
+      state.runs = res.runs || [];
+      state.previousSuccess = res.previous_success || null;
+      state.lastUpdatedAt = state.run ? state.run.updated_at : null;
+      if (state.run) {
+        state.runId = state.run.run_id;
+        // Sync URL query param without reloading page so refresh keeps exact run_id
+        const u = new URL(window.location.href);
+        if (u.searchParams.get("run_id") !== state.run.run_id) {
+          u.searchParams.set("run_id", state.run.run_id);
+          window.history.replaceState({}, "", u.toString());
         }
-      });
-    });
+        if (prevRunId !== state.run.run_id) {
+          state.selectedSymbol = null;
+        }
+      }
+      renderTopBar();
+      renderFailedBanner();
+      renderWatchlist();
+      renderDetail();
+    } catch (err) {
+      console.error("Read-only run fetch failed:", err);
+    }
   }
 
-  function renderArena() {
-    const cmp = SNAP.core_comparison;
-    document.getElementById("arenaRecBadge").textContent = cmp.reason || "";
-    const tbody = document.querySelector("#coreCmpTable tbody");
-    tbody.innerHTML = (cmp.rows || [])
-      .map((r) => {
-        const isAct = r.strategy_id === SNAP.state.active_strategy;
-        return `
-          <tr class="${isAct ? "active-row" : ""}">
-            <td><strong>${r.display_name}</strong></td>
-            <td>${r.preset_label}</td>
-            <td>${r.signals}</td>
-            <td class="${pctCls(r.t1_prem_avg)}" style="font-weight:700">${fmtPct(r.t1_prem_avg)}</td>
-            <td>${r.t1_over_1pct}%</td>
-            <td style="font-weight:700">${r.t3_win_rate}%</td>
-            <td class="${pctCls(r.t3_avg_ret)}" style="font-weight:700">${fmtPct(r.t3_avg_ret)}</td>
-            <td>${r.t3_pl_ratio}</td>
-            <td>${r.sl_hit_rate}%</td>
-            <td>
-              <button class="btn-mini ${isAct ? "primary" : ""}" data-switch-sid="${r.strategy_id}">
-                ${isAct ? "当前激活" : "切换使用"}
-              </button>
-            </td>
-          </tr>`;
-      })
-      .join("");
+  async function loadPnlReadonly() {
+    try {
+      const d = await apiGet("/api/pnl");
+      if (!d.ok) return;
+      const latest = (d.records || [])[0];
+      $("pnlReturnVal").textContent = (latest && latest.return_pct) || "未填写";
+      $("pnlRatioVal").textContent = (latest && latest.win_loss_ratio) || "未填写";
+      $("pnlPeriodVal").textContent = (latest && latest.period) || "未填写";
+      const wrap = $("operationLogList");
+      const logs = d.logs || [];
+      wrap.innerHTML = logs.length
+        ? logs
+            .map(
+              (lg) => `<article class="log-entry">
+                <div class="log-entry-head">${lg.timestamp || ""}${lg.symbol ? " · " + lg.symbol : ""}</div>
+                <div class="log-entry-title">${lg.title || "操作日志"}</div>
+                <p class="log-entry-text">${lg.text || ""}</p>
+              </article>`
+            )
+            .join("")
+        : '<div class="muted-text">暂无操作日志</div>';
+    } catch (e) {
+      console.error(e);
+    }
+  }
 
-    tbody.querySelectorAll("[data-switch-sid]").forEach((btn) => {
+  function closeDrawers() {
+    $("appShell").classList.remove("mobile-nav-open");
+    $("evidenceRail").classList.remove("open");
+    $("sidebarBackdrop").classList.add("hidden");
+  }
+
+  function bindEvents() {
+    document.querySelectorAll(".side-nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        updateState({ active_strategy: btn.dataset.switchSid, note: "对比页切换策略工程" });
+        state.view = btn.dataset.view;
+        document.querySelectorAll(".side-nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === state.view));
+        $("sidebarWatchlist").classList.toggle("hidden", state.view !== "view-workbench");
+        $("pageTitle").textContent = state.view === "view-workbench" ? "策略工作台" : "盈亏与日志";
+        closeDrawers();
+        if (state.view === "view-pnl") loadPnlReadonly();
+        else setTimeout(() => { const c = findActiveCandidate(); if (c) drawChartForCandidate(c); }, 30);
       });
     });
 
-    const activeSid = SNAP.state.active_strategy;
-    const pCmp = (SNAP.all_presets || {})[activeSid] || { presets: [] };
-    document.getElementById("presetArenaTitle").textContent = `当前策略工程（${activeSid}）· 3 档预设微调对比`;
-    document.getElementById("presetAdviceBadge").textContent = pCmp.advice || "";
+    $("btnToggleSidebar").addEventListener("click", () => {
+      if (window.innerWidth <= 800) {
+        const open = $("appShell").classList.toggle("mobile-nav-open");
+        $("sidebarBackdrop").classList.toggle("hidden", !open);
+      } else {
+        $("appShell").classList.toggle("folded");
+        setTimeout(() => { const c = findActiveCandidate(); if (c) drawChartForCandidate(c); }, 120);
+      }
+    });
 
-    const cards = document.getElementById("presetArenaCards");
-    cards.innerHTML = (pCmp.presets || [])
-      .map((p) => {
-        const isRec = p.preset === pCmp.recommended_preset;
-        const isAct = p.preset === SNAP.state.active_preset;
-        return `
-          <div class="pcard ${isRec ? "rec" : ""}">
-            <div class="pcard-head">
-              <span>${p.preset_label}（${p.preset}）</span>
-              <button class="btn-mini ${isAct ? "primary" : ""}" data-switch-preset="${p.preset}">
-                ${isAct ? "当前生效" : "应用此档"}
-              </button>
-            </div>
-            <div class="pcard-grid">
-              <div class="pcard-kv"><div class="k">T+1 冲高均值</div><div class="v ${pctCls(p.t1_prem_avg)}">${fmtPct(p.t1_prem_avg)}</div></div>
-              <div class="pcard-kv"><div class="k">T+3 胜率</div><div class="v">${p.t3_win_rate}%</div></div>
-              <div class="pcard-kv"><div class="k">T+3 均收益</div><div class="v ${pctCls(p.t3_avg_ret)}">${fmtPct(p.t3_avg_ret)}</div></div>
-              <div class="pcard-kv"><div class="k">信号数 / 止损率</div><div class="v">${p.signals} 次 · ${p.sl_hit_rate}%</div></div>
-            </div>
-          </div>`;
-      })
-      .join("");
+    $("btnToggleEvidence").addEventListener("click", () => {
+      const open = $("evidenceRail").classList.toggle("open");
+      $("sidebarBackdrop").classList.toggle("hidden", !open);
+    });
+    $("btnCloseEvidence").addEventListener("click", closeDrawers);
+    $("sidebarBackdrop").addEventListener("click", closeDrawers);
 
-    cards.querySelectorAll("[data-switch-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        updateState({ active_preset: btn.dataset.switchPreset, note: "对比页切换预设微调档" });
+    $("runSelect").addEventListener("change", (e) => {
+      if (e.target.value) loadRun(e.target.value, true);
+    });
+
+    $("btnRefreshRun").addEventListener("click", () => loadRun(state.runId, false));
+
+    $("watchlistSearch").addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderWatchlist();
+    });
+
+    document.querySelectorAll(".d-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        state.decisionFilter = tab.dataset.decision;
+        document.querySelectorAll(".d-tab").forEach((t) => t.classList.toggle("active", t === tab));
+        renderWatchlist();
       });
     });
+
+    // 图表滚轮缩放（跨刷新保留）
+    $("chartStage").addEventListener(
+      "wheel",
+      (e) => {
+        const cand = findActiveCandidate();
+        if (!cand || !(cand.bars || []).length) return;
+        e.preventDefault();
+        const total = cand.bars.length;
+        const cur = (state.zoomBySymbol[cand.symbol] && state.zoomBySymbol[cand.symbol].count) || total;
+        const delta = e.deltaY > 0 ? 4 : -4;
+        state.zoomBySymbol[cand.symbol] = { count: Math.max(10, Math.min(total, cur + delta)) };
+        drawChartForCandidate(cand);
+      },
+      { passive: false }
+    );
+
+    $("btnResetZoom").addEventListener("click", () => {
+      const cand = findActiveCandidate();
+      if (!cand) return;
+      delete state.zoomBySymbol[cand.symbol];
+      drawChartForCandidate(cand);
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.view === "view-workbench") {
+        const cand = findActiveCandidate();
+        if (cand) drawChartForCandidate(cand);
+      }
+    });
   }
 
-  function renderAll() {
-    renderMoodBar();
-    renderProjectRail();
-    renderProjectBar();
-    renderChartAndLevels();
-    renderTicketsAndSamples();
-    renderArena();
-  }
-
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      currentView = btn.dataset.view;
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      document.getElementById("viewProject").classList.toggle("hidden", currentView !== "project");
-      document.getElementById("viewArena").classList.toggle("hidden", currentView !== "arena");
-      if (currentView === "project") renderChartAndLevels();
-    });
-  });
-
-  document.querySelectorAll(".mood-pill").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      updateState({ market_mood: btn.dataset.mood, note: "切换短线市场情绪" });
-    });
-  });
-
-  window.addEventListener("resize", () => {
-    if (currentView === "project" && SNAP) renderChartAndLevels();
-  });
-
-  loadSnapshot();
+  bindEvents();
+  loadRun(state.runId, true);
 })();
