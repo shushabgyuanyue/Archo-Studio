@@ -51,10 +51,6 @@
         <div id="watchlistScroll" class="watchlist-scroll">
           <div id="candidateList" class="stock-list"></div>
         </div>
-
-        <div class="sidebar-footer">
-          <span id="stage1CountText" class="muted-text">一筛候选：0 只</span>
-        </div>
       </div>
     </aside>
 
@@ -150,11 +146,11 @@
                   <h2 id="activeStockName" class="stock-name">--</h2>
                   <span id="activeStockCode" class="stock-code">------</span>
                   <span id="activeDecisionBadge" class="decision-badge">--</span>
+                  <span id="activeTailTag" class="tail-tag hidden">--</span>
                 </div>
                 <div class="stock-quote-row">
                   <span id="activeStockPrice" class="stock-price">--</span>
                   <span id="activeStockPct" class="stock-pct">--</span>
-                  <span id="activeStockTime" class="stock-time">K线截至：--</span>
                 </div>
               </div>
               <div class="chart-controls">
@@ -163,11 +159,6 @@
                   <span id="focusCounter" class="seg-counter">1 / 1</span>
                   <button type="button" id="btnNextStock" class="seg-item" title="下一只重点标的">›</button>
                 </div>
-                <div class="seg-group" role="group" aria-label="图表维度">
-                  <button type="button" class="seg-item active" data-period="daily">日K</button>
-                  <button type="button" class="seg-item" data-period="5m">5分钟</button>
-                </div>
-                <button type="button" id="btnResetZoom" class="btn btn-subtle btn-sm">重置</button>
               </div>
             </div>
 
@@ -195,7 +186,6 @@
               <section id="rehearsalSection" class="evidence-section hidden">
                 <div class="sec-head-row">
                   <h3>作战卡</h3>
-                  <button type="button" id="btnCopyAlert" class="btn btn-subtle btn-xs hidden">复制预警价</button>
                 </div>
 
                 <!-- 1. 一眼判定（保留作战 / 直接挂掉） -->
@@ -225,12 +215,10 @@
                   </div>
                 </div>
 
-                <!-- 4. 4行极简核对指标（不堆段落文字） -->
+                <!-- 4. 极简补充指标（去除与上方大数字/区间条/左侧列表重复的行） -->
                 <div class="kv-grid">
-                  <div class="kv-row"><span class="meta-k">观察区间</span><strong id="rhEntry">--</strong></div>
                   <div class="kv-row"><span class="meta-k">5分均价线</span><strong id="rhVwap">--</strong></div>
                   <div class="kv-row"><span class="meta-k">核心形态</span><strong id="rhPattern">--</strong></div>
-                  <div class="kv-row"><span class="meta-k">放弃红线</span><strong id="rhNoAct" class="warn-ink">--</strong></div>
                 </div>
               </section>
 

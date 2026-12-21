@@ -359,6 +359,15 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .decision-badge.d-focus { background: var(--down-bg); color: var(--down); }
 .decision-badge.d-unverified { background: var(--warn-bg); color: var(--warn); }
 .decision-badge.d-excluded { background: var(--bg-subtle); color: var(--ink-secondary); }
+.tail-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.tail-tag.tail-up { background: var(--up-bg); color: var(--up); }
+.tail-tag.tail-down { background: var(--down-bg); color: var(--down); }
+.tail-tag.tail-flat { background: #f4f4f6; color: var(--ink-secondary); }
 
 .stock-quote-row { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }
 .stock-price { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }

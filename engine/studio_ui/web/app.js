@@ -185,7 +185,6 @@
 
     if (!run) {
       $("cntFocus").textContent = "0";
-      $("stage1CountText").textContent = "一筛候选：0 只";
       $("topInsightsBar").classList.add("hidden");
       $("breakdownBox").classList.add("hidden");
       $("sectorBox").classList.add("hidden");
@@ -195,7 +194,6 @@
     const counts = run.counts || {};
     const focusItems = (run.candidates || []).filter((c) => c.decision === "入选");
     $("cntFocus").textContent = String(focusItems.length);
-    $("stage1CountText").textContent = `一筛 ${counts.stage1_candidates || 0} 只 → 重点 ${counts.focus || 0} 只`;
 
     if (!focusItems.length) {
       listEl.innerHTML = `<div class="muted-text" style="padding:8px 4px;">本次运行暂无入选重点标的</div>`;
@@ -366,7 +364,7 @@
     if (secDist.length) {
       secBox.classList.remove("hidden");
       const totalS1 = counts.stage1_candidates || 0;
-      $("cntStage1Sec").textContent = `初筛 ${totalS1} 只 · 越红越热 · 点击看全部`;
+      $("cntStage1Sec").textContent = `初筛 ${totalS1} 只`;
       renderSectorTreemap($("sectorTreemapWrap"), secDist, totalS1, (secKey) => openDrilldown("sector", secKey));
     } else {
       secBox.classList.add("hidden");
@@ -379,7 +377,7 @@
     if (bd.length) {
       bdBox.classList.remove("hidden");
       const totalEx = summary.excluded_or_unverified_count || 0;
-      $("cntNonFocus").textContent = "点击扇区或标签看全部";
+      $("cntNonFocus").textContent = `共 ${totalEx} 只`;
       const bdSegs = bd.slice(0, 6).map((it, i) => ({
         key: it.reason,
         label: it.reason.replace(/（.*?）/g, ""),
@@ -504,6 +502,20 @@
     });
   }
 
+  function getTail5mTag(m5) {
+    if (!m5 || !m5.available) return null;
+    const sum = String(m5.summary || "");
+    const pct = m5.tail_30m_pct != null ? Number(m5.tail_30m_pct) : null;
+    const vr = m5.tail_vol_ratio != null ? Number(m5.tail_vol_ratio) : null;
+    if (sum.includes("抢筹") || (pct !== null && pct >= 1.2) || (vr !== null && vr >= 1.8 && (pct === null || pct > 0))) {
+      return { text: "尾盘异动抢筹", cls: "tail-up", title: sum };
+    }
+    if (sum.includes("砸盘") || sum.includes("跳水") || (pct !== null && pct <= -1.2)) {
+      return { text: "尾盘异动砸盘", cls: "tail-down", title: sum };
+    }
+    return { text: "尾盘无异动", cls: "tail-flat", title: sum || "末30分平稳" };
+  }
+
   function renderDetail() {
     const run = state.run;
     const emptyRun = $("emptyRunState");
@@ -538,17 +550,32 @@
       navGroup.classList.add("hidden");
     }
     const db = $("activeDecisionBadge");
-    db.textContent = cand.decision;
-    db.className =
-      "decision-badge " +
-      (cand.decision === "入选" ? "d-focus" : cand.decision === "待核实" ? "d-unverified" : "d-excluded");
+    if (cand.decision === "入选") {
+      db.classList.add("hidden");
+    } else {
+      db.textContent = cand.decision;
+      db.className = "decision-badge " + (cand.decision === "待核实" ? "d-unverified" : "d-excluded");
+      db.classList.remove("hidden");
+    }
+
+    const tailEl = $("activeTailTag");
+    if (tailEl) {
+      const t5 = getTail5mTag(cand.m5_analysis);
+      if (t5) {
+        tailEl.textContent = t5.text;
+        tailEl.title = t5.title || "";
+        tailEl.className = "tail-tag " + t5.cls;
+        tailEl.classList.remove("hidden");
+      } else {
+        tailEl.classList.add("hidden");
+      }
+    }
 
     $("activeStockPrice").textContent =
       cand.latest_price !== null && cand.latest_price !== undefined ? Number(cand.latest_price).toFixed(2) : "未获取";
     const pctEl = $("activeStockPct");
     pctEl.textContent = fmtPct(cand.change_pct);
     pctEl.className = "stock-pct " + pctClass(cand.change_pct);
-    $("activeStockTime").textContent = `K线截至：${cand.data_time || "未获取"}`;
 
     drawChartForCandidate(cand);
 
@@ -562,23 +589,13 @@
     $("rehearsalSection").classList.toggle("hidden", !rh && !bc);
     $("rehearsalDivider").classList.toggle("hidden", !rh && !bc);
     const bn = $("battleNumbers");
-    const copyBtn = $("btnCopyAlert");
     if (bc) {
       bn.classList.remove("hidden");
       $("bcBreakout").textContent = bc.breakout_alert_price ? Number(bc.breakout_alert_price).toFixed(2) : "--";
       $("bcStop").textContent = bc.stop_alert_price ? Number(bc.stop_alert_price).toFixed(2) : "--";
       $("bcAmt15").textContent = bc.target_15m_amount_yi ? `${bc.target_15m_amount_yi}亿` : "--";
-      copyBtn.classList.toggle("hidden", !bc.alert_copy_text);
-      copyBtn.onclick = () => {
-        if (navigator.clipboard && bc.alert_copy_text) {
-          navigator.clipboard.writeText(bc.alert_copy_text);
-          copyBtn.textContent = "已复制";
-          setTimeout(() => { copyBtn.textContent = "复制预警价"; }, 1400);
-        }
-      };
     } else {
       bn.classList.add("hidden");
-      copyBtn.classList.add("hidden");
     }
     // 策略工作台专注盘前准备，不展示开盘15分竞价判定（竞价结果仅在「开盘15分检测」页查看）
     const tb = $("triageBanner");
@@ -613,8 +630,7 @@
       gaugeBox.classList.add("hidden");
     }
 
-    // 4 行极简核对指标
-    $("rhEntry").textContent = (rh && rh.entry_zone) || "--";
+    // 极简 2 行补充指标
     const m5 = cand.m5_analysis;
     if (m5 && m5.available && m5.vwap_proxy) {
       $("rhVwap").innerHTML = `${Number(m5.vwap_proxy).toFixed(2)} <span class="vwap-tag ${m5.above_vwap ? "up" : "down"}">${m5.above_vwap ? "站上" : "跌破"}</span>`;
@@ -622,7 +638,6 @@
       $("rhVwap").textContent = "未获取";
     }
     $("rhPattern").textContent = cand.short_reason || "--";
-    $("rhNoAct").textContent = stpP ? `破 ${stpP.toFixed(2)} 或跌破分时均价线` : ((rh && rh.no_action_or_stop) || "--");
 
     $("whyHeading").textContent = cand.decision === "入选" ? "为什么入选" : cand.decision === "排除" ? "为什么排除" : "为何待核实";
     $("whyBodyText").textContent = cand.why_included || cand.exclude_reason || cand.short_reason || "--";
@@ -1037,6 +1052,15 @@
         tags.push({ text: "大额≥10亿", cls: "tag-cap" });
         score += 12;
       }
+      const tailTag = getTail5mTag(item.m5);
+      if (!isDropped && tailTag && tailTag.cls === "tail-up") {
+        tags.push({ text: "尾盘异动", cls: "tag-anom" });
+        score += 10;
+      }
+      if (!isDropped && item.quote.open_pct != null && Number(item.quote.open_pct) >= 2.0) {
+        tags.push({ text: "竞价强高开", cls: "tag-cap" });
+        score += 8;
+      }
       if (isDropped) {
         tags.push({ text: "竞价放弃", cls: "tag-drop" });
       }
@@ -1114,7 +1138,7 @@
           </div>
           <div class="td-actions">
             ${bc && bc.alert_copy_text ? `<button type="button" id="btnTdCopy" class="btn btn-subtle btn-sm">复制预警价</button>` : ""}
-            <button type="button" id="btnTdChart" class="btn btn-primary btn-sm">看日K / 5分图 ›</button>
+            <button type="button" id="btnTdChart" class="btn btn-primary btn-sm">看日K图 ›</button>
           </div>
         </div>
 
@@ -1326,12 +1350,15 @@
       { passive: false }
     );
 
-    $("btnResetZoom").addEventListener("click", () => {
-      const cand = findActiveCandidate();
-      if (!cand) return;
-      delete state.zoomBySymbol[cand.symbol];
-      drawChartForCandidate(cand);
-    });
+    const resetBtn = $("btnResetZoom");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        const cand = findActiveCandidate();
+        if (!cand) return;
+        delete state.zoomBySymbol[cand.symbol];
+        drawChartForCandidate(cand);
+      });
+    }
 
     function stepFocus(delta) {
       if (!state.run) return;
