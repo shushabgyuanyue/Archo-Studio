@@ -71,7 +71,7 @@
     }
 
     const st = run.strategy || {};
-    $("strategyBadge").textContent = `${st.name || st.id || "--"} ${st.version || ""}`.trim();
+    $("strategyBadge").textContent = `${st.name || st.id || "--"} ${st.version || ""} ⚙`.trim();
 
     // 仅异常/失败时展示状态徽章，正常完成保持顶栏极简
     if (run.status === "failed") {
@@ -171,53 +171,43 @@
       bdList.innerHTML = "";
       bd.forEach((it, idx) => {
         const color = bdPalette[idx % bdPalette.length];
-        const det = document.createElement("details");
-        det.className = "bd-fold";
-        const samples = it.samples || [];
-        det.innerHTML = `
-          <summary class="bd-row">
-            <div class="bd-top">
-              <span class="bd-label-dot"><i style="background:${color}"></i>${it.reason}</span>
-              <span>${it.pct_of_pool}% (${it.count})</span>
-            </div>
-            <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, it.pct_of_pool)}%;background:${color}"></div></div>
-          </summary>
-          <div class="bd-samples">
-            ${samples.length
-              ? samples.map((s) => `<button type="button" class="bd-sample-chip" data-sym="${s.symbol}">${s.name} <span>${s.symbol}</span></button>`).join("")
-              : '<span class="muted-text">暂无样本</span>'}
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bd-click-row";
+        btn.innerHTML = `
+          <div class="bd-top">
+            <span class="bd-label-dot"><i style="background:${color}"></i>${it.reason}</span>
+            <span>${it.pct_of_pool}% (${it.count}只) ›</span>
           </div>
+          <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, it.pct_of_pool)}%;background:${color}"></div></div>
         `;
-        det.querySelectorAll(".bd-sample-chip").forEach((chipBtn) => {
-          chipBtn.addEventListener("click", () => {
-            state.selectedSymbol = chipBtn.dataset.sym;
-            renderWatchlist();
-            renderDetail();
-            closeDrawers();
-          });
-        });
-        bdList.appendChild(det);
+        btn.addEventListener("click", () => openDrilldown("reason", it.reason, it.count));
+        bdList.appendChild(btn);
       });
     } else {
       bdBox.classList.add("hidden");
     }
 
-    // 初筛热点板块分布 Top 6
-    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 6);
+    // 初筛热点板块分布 Top 8（主画布核心看板，点击看该板块全部标的）
+    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 8);
     const secBox = $("sectorBox");
     if (secDist.length) {
       secBox.classList.remove("hidden");
       $("cntStage1Sec").textContent = `${counts.stage1_candidates || 0} 只`;
       const maxPct = Math.max(...secDist.map((x) => x.pct || 0), 1);
-      $("sectorList").innerHTML = secDist
-        .map(
-          (s) => `
-        <div class="bd-row">
-          <div class="bd-top"><span>${s.sector}</span><span>${s.count}只 (${s.pct}%)</span></div>
+      const secList = $("sectorList");
+      secList.innerHTML = "";
+      secDist.forEach((s) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bd-click-row";
+        btn.innerHTML = `
+          <div class="bd-top"><span>${s.sector}</span><span>${s.count}只 (${s.pct}%) ›</span></div>
           <div class="bd-bar"><div class="bd-fill" style="width:${Math.min(100, (s.pct / maxPct) * 100)}%;background:#1c1d20"></div></div>
-        </div>`
-        )
-        .join("");
+        `;
+        btn.addEventListener("click", () => openDrilldown("sector", s.sector, s.count));
+        secList.appendChild(btn);
+      });
     } else {
       secBox.classList.add("hidden");
     }
@@ -330,6 +320,15 @@
 
     $("activeStockName").textContent = cand.name;
     $("activeStockCode").textContent = cand.symbol;
+    const focusItems = (run.candidates || []).filter((c) => c.decision === "入选");
+    const curFocusIdx = focusItems.findIndex((c) => c.symbol === cand.symbol);
+    const navGroup = $("focusNavGroup");
+    if (focusItems.length > 1) {
+      navGroup.classList.remove("hidden");
+      $("focusCounter").textContent = curFocusIdx >= 0 ? `${curFocusIdx + 1} / ${focusItems.length}` : `- / ${focusItems.length}`;
+    } else {
+      navGroup.classList.add("hidden");
+    }
     const db = $("activeDecisionBadge");
     db.textContent = cand.decision;
     db.className =
@@ -342,15 +341,6 @@
     pctEl.textContent = fmtPct(cand.change_pct);
     pctEl.className = "stock-pct " + pctClass(cand.change_pct);
     $("activeStockTime").textContent = `K线截至：${cand.data_time || "未获取"}`;
-
-    const driftEl = $("driftStatusBadge");
-    if (cand.drift && cand.drift.status) {
-      driftEl.classList.remove("hidden");
-      driftEl.textContent = cand.drift.status;
-      driftEl.classList.toggle("needs-redraw", Boolean(cand.drift.needs_redraw));
-    } else {
-      driftEl.classList.add("hidden");
-    }
 
     drawChartForCandidate(cand);
 
@@ -635,6 +625,68 @@
     $("sidebarBackdrop").classList.add("hidden");
   }
 
+  function _bucketOfReason(cand) {
+    if (cand.decision === "待核实") return "缺行情或K线数据（待核实）";
+    const r = cand.exclude_reason || "";
+    if (r.includes("跌破涨停实体中位")) return "跌破涨停实体中位（支撑失效）";
+    if (r.includes("未充分缩量") || r.includes("量能比")) return "整理期未充分缩量";
+    if (r.includes("振幅")) return "近5日振幅超阈值（波动未收窄）";
+    if (r.includes("成交额")) return "日成交额未达门槛";
+    if (r.includes("整理") && r.includes("超出")) return "涨停后整理天数超出区间";
+    if (r.includes("未检测到有效涨停")) return "近22日未检测到有效涨停";
+    return "其他策略规则排除";
+  }
+
+  function openDrilldown(mode, key) {
+    if (!state.run) return;
+    const all = state.run.candidates || [];
+    let items = [];
+    if (mode === "reason") {
+      items = all.filter((c) => c.decision !== "入选" && _bucketOfReason(c) === key);
+      $("drillTitle").textContent = `二筛排除：${key}`;
+      $("drillSub").textContent = `共 ${items.length} 只股票因该原因被淘汰（支持页内搜索与点进看图）`;
+    } else {
+      items = all.filter((c) => (c.stage1_raw && c.stage1_raw.sector) === key || c.sector === key);
+      $("drillTitle").textContent = `初筛热点板块：${key}`;
+      $("drillSub").textContent = `本次初筛中属于「${key}」的全部 ${items.length} 只股票`;
+    }
+    state.drillItems = items;
+    $("drillFilterInput").value = "";
+    state.view = "view-drilldown";
+    document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === "view-drilldown"));
+    $("sidebarWatchlist").classList.add("hidden");
+    $("pageTitle").textContent = mode === "reason" ? "排除原因明细" : "热点板块明细";
+    renderDrilldownRows();
+  }
+
+  function renderDrilldownRows() {
+    const tbody = $("drillTableBody");
+    const kw = ($("drillFilterInput").value || "").trim().toLowerCase();
+    const list = (state.drillItems || []).filter((c) => !kw || c.symbol.includes(kw) || (c.name || "").toLowerCase().includes(kw));
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted-text" style="text-align:center;padding:24px;">无匹配股票</td></tr>';
+      return;
+    }
+    tbody.innerHTML = "";
+    list.forEach((c) => {
+      const tr = document.createElement("tr");
+      const badgeCls = c.decision === "入选" ? "d-focus" : c.decision === "待核实" ? "d-unverified" : "d-excluded";
+      tr.innerHTML = `
+        <td><strong>${c.name}</strong> <span class="muted-text">${c.symbol}</span></td>
+        <td><span class="decision-badge ${badgeCls}">${c.decision}</span></td>
+        <td>${c.latest_price !== null && c.latest_price !== undefined ? Number(c.latest_price).toFixed(2) : "--"}</td>
+        <td class="${pctClass(c.change_pct)}">${fmtPct(c.change_pct)}</td>
+        <td class="reason-cell">${c.exclude_reason || c.short_reason || c.why_included || "--"}</td>
+        <td><button type="button" class="btn btn-subtle btn-xs" data-jump="${c.symbol}">看图</button></td>
+      `;
+      tr.querySelector("[data-jump]").addEventListener("click", () => {
+        state.selectedSymbol = c.symbol;
+        document.querySelector('[data-view="view-workbench"]').click();
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
   function renderTriageConsole() {
     const run = state.run;
     const triage = run && run.preopen_triage;
@@ -784,6 +836,52 @@
       if (!cand) return;
       delete state.zoomBySymbol[cand.symbol];
       drawChartForCandidate(cand);
+    });
+
+    function stepFocus(delta) {
+      if (!state.run) return;
+      const focusItems = (state.run.candidates || []).filter((c) => c.decision === "入选");
+      if (focusItems.length <= 1) return;
+      const curIdx = focusItems.findIndex((c) => c.symbol === state.selectedSymbol);
+      const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + focusItems.length) % focusItems.length;
+      state.selectedSymbol = focusItems[nextIdx].symbol;
+      renderWatchlist();
+      renderDetail();
+    }
+    $("btnPrevStock").addEventListener("click", () => stepFocus(-1));
+    $("btnNextStock").addEventListener("click", () => stepFocus(1));
+    $("btnBackWorkbench").addEventListener("click", () => {
+      document.querySelector('[data-view="view-workbench"]').click();
+    });
+    $("strategyBadge").addEventListener("click", () => {
+      if (!state.run) return;
+      const st = state.run.strategy || {};
+      const rules = st.stage2_rules || {};
+      const s1 = state.run.stage1 || {};
+      $("stratModalTitle").textContent = `${st.name || st.id || "当前策略"} ${st.version || ""}`.trim();
+      const rows = [
+        ["策略文件", `skills/strategies/${st.id || "--"}/${st.version || "--"}.yaml`],
+        ["一筛口径", s1.query || "近22日精确涨停，沪深主板或创业板，非ST"],
+        ["涨停回看窗口", `${rules.lookback_days ?? 22} 个交易日`],
+        ["涨停后整理天数", `${rules.min_consolidation_days ?? 2} ~ ${rules.max_consolidation_days ?? 12} 日`],
+        ["近5日振幅上限", `<= ${rules.max_tight_amplitude_pct ?? 15}%`],
+        ["整理期缩量比上限", `<= ${rules.max_volume_shrink_ratio ?? 0.75}x`],
+        ["涨停实体中位防守", rules.require_above_limit_up_mid === false ? "不要求" : "必须全程守住涨停实体中位"],
+        ["最低日成交额", `>= ${rules.min_daily_amount_yi ?? 3} 亿元`],
+      ];
+      $("stratModalBody").innerHTML =
+        '<div class="kv-grid" style="margin-top:0;">' +
+        rows.map(([k, v]) => `<div class="kv-row"><span class="meta-k">${k}</span><strong style="max-width:68%;word-break:break-word;">${v}</strong></div>`).join("") +
+        '</div><p class="muted-text" style="margin:10px 0 0;font-size:12px;">策略规则统一由版本化 YAML 管理；在桌面 Agent 说「调整参数并沿用」会自动生成新版本，不覆盖旧版。</p>';
+      $("strategyModal").classList.remove("hidden");
+    });
+    $("btnCloseStratModal").addEventListener("click", () => $("strategyModal").classList.add("hidden"));
+    $("strategyModal").addEventListener("click", (e) => { if (e.target === $("strategyModal")) $("strategyModal").classList.add("hidden"); });
+    $("drillFilterInput").addEventListener("input", () => renderDrilldownRows());
+    window.addEventListener("keydown", (e) => {
+      if (state.view !== "view-workbench" || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (e.key === "ArrowLeft") stepFocus(-1);
+      else if (e.key === "ArrowRight") stepFocus(1);
     });
 
     window.addEventListener("resize", () => {

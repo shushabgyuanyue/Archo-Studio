@@ -50,23 +50,6 @@
 
         <div id="watchlistScroll" class="watchlist-scroll">
           <div id="candidateList" class="stock-list"></div>
-
-          <div id="breakdownBox" class="breakdown-box hidden">
-            <div class="list-sec-head" style="margin-top:12px;">
-              <span>二筛排除原因占比</span>
-              <span id="cntNonFocus" class="muted-text">0</span>
-            </div>
-            <div id="bdStackedBar" class="bd-stacked-bar"></div>
-            <div id="breakdownList" class="breakdown-list"></div>
-          </div>
-
-          <div id="sectorBox" class="breakdown-box hidden">
-            <div class="list-sec-head" style="margin-top:12px;">
-              <span>初筛热点板块 Top 6</span>
-              <span id="cntStage1Sec" class="muted-text">0</span>
-            </div>
-            <div id="sectorList" class="breakdown-list"></div>
-          </div>
         </div>
 
         <div class="sidebar-footer">
@@ -90,7 +73,7 @@
         </div>
 
         <div class="top-right">
-          <span id="strategyBadge" class="strategy-pill">未加载运行</span>
+          <button type="button" id="strategyBadge" class="strategy-pill strategy-btn" title="查看当前策略规则配置">未加载运行</button>
           <span id="runStatusPill" class="status-pill hidden">--</span>
           <button type="button" id="btnToggleEvidence" class="btn btn-subtle btn-sm evidence-toggle-btn" aria-expanded="false">
             <span>作战卡</span>
@@ -132,7 +115,11 @@
                 </div>
               </div>
               <div class="chart-controls">
-                <span id="driftStatusBadge" class="drift-badge hidden">--</span>
+                <div id="focusNavGroup" class="seg-group" role="group" aria-label="切换重点标的">
+                  <button type="button" id="btnPrevStock" class="seg-item" title="上一只重点标的">‹</button>
+                  <span id="focusCounter" class="seg-counter">1 / 1</span>
+                  <button type="button" id="btnNextStock" class="seg-item" title="下一只重点标的">›</button>
+                </div>
                 <div class="seg-group" role="group" aria-label="图表维度">
                   <button type="button" class="seg-item active" data-period="daily">日K</button>
                   <button type="button" class="seg-item" data-period="5m">5分钟</button>
@@ -149,6 +136,26 @@
                 <p id="chartEmptyTitle" class="chart-empty-title">未获取完整 K 线数据</p>
                 <p id="chartEmptySub" class="chart-empty-sub">按规则标记为「待核实」，不猜测、不用 0 替代。</p>
               </div>
+            </div>
+
+            <!-- 主画布核心双栏看板：初筛热点板块分布 + 二筛排除原因穿透 -->
+            <div class="pool-insights-grid">
+              <section id="sectorBox" class="insight-card hidden">
+                <div class="insight-head">
+                  <h3>初筛热点板块（点击看全部）</h3>
+                  <span id="cntStage1Sec" class="muted-text">0 只</span>
+                </div>
+                <div id="sectorList" class="breakdown-list"></div>
+              </section>
+
+              <section id="breakdownBox" class="insight-card hidden">
+                <div class="insight-head">
+                  <h3>二筛排除原因（点击看全部）</h3>
+                  <span id="cntNonFocus" class="muted-text">0 只</span>
+                </div>
+                <div id="bdStackedBar" class="bd-stacked-bar"></div>
+                <div id="breakdownList" class="breakdown-list"></div>
+              </section>
             </div>
           </div>
 
@@ -238,6 +245,36 @@
       </section>
 
       <!-- 视图 2：开盘前 15 分钟检测台（09:15-09:30 竞价列表对比，不合适直接挂掉） -->
+      <section id="view-drilldown" class="view-pane">
+        <div class="triage-console-wrap">
+          <div class="triage-console-head">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <button type="button" id="btnBackWorkbench" class="btn btn-subtle btn-sm">← 返回工作台</button>
+              <div>
+                <h2 id="drillTitle" style="margin:0;font-size:17px;">明细列表</h2>
+                <span id="drillSub" class="muted-text">--</span>
+              </div>
+            </div>
+            <input id="drillFilterInput" type="search" class="date-picker" style="width:200px;cursor:text;" placeholder="页内筛选代码或简称" autocomplete="off" />
+          </div>
+          <div class="triage-table-wrap">
+            <table class="triage-table">
+              <thead>
+                <tr>
+                  <th>标的</th>
+                  <th>状态</th>
+                  <th>最新价</th>
+                  <th>涨跌幅</th>
+                  <th>具体原因 / 依据</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="drillTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section id="view-triage" class="view-pane">
         <div class="triage-console-wrap">
           <div class="triage-console-head">
@@ -303,6 +340,18 @@
         </div>
       </section>
     </main>
+    <!-- 轻量策略规则弹窗（点击右上角策略名查看，不占主画布） -->
+    <div id="strategyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stratModalTitle">
+      <div class="modal-card">
+        <div class="modal-head">
+          <strong id="stratModalTitle">当前策略规则</strong>
+          <button type="button" id="btnCloseStratModal" class="icon-btn" aria-label="关闭">
+            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div id="stratModalBody" class="modal-body"></div>
+      </div>
+    </div>
   </div>
 
   <script src="/assets/chart.js"></script>
