@@ -116,14 +116,14 @@
           <p>请在桌面 Agent 下达任务（例如「用策略 A 跑重点名单」），完成后本页自动只读展示同一份 <code>run_id</code> 重点名单与证据。</p>
         </div>
 
-        <!-- 顶部紧凑视觉条带：黑白灰极简外拉折线环形图（近期涨停热点板块 + 二筛排除原因，点击扇区/标签穿透看全部） -->
+        <!-- 顶部紧凑视觉条带：左侧板块矩形热力图 + 右侧低饱和外拉折线环形图（点击穿透看全部） -->
         <div id="topInsightsBar" class="top-insights-bar hidden">
           <section id="sectorBox" class="callout-donut-panel hidden">
             <div class="callout-panel-head">
               <h3>近期涨停热点板块</h3>
-              <span id="cntStage1Sec" class="muted-text">点击扇区或标签看全部</span>
+              <span id="cntStage1Sec" class="muted-text">面积按家数 · 点击看全部</span>
             </div>
-            <div id="sectorDonutWrap" class="callout-svg-wrap"></div>
+            <div id="sectorTreemapWrap" class="treemap-wrap"></div>
           </section>
 
           <section id="breakdownBox" class="callout-donut-panel hidden">
@@ -302,34 +302,40 @@
         <div class="triage-console-wrap">
           <div class="triage-console-head">
             <div>
-              <h2 style="margin:0;font-size:17px;">开盘前 15 分钟竞价检测台（09:15–09:30）</h2>
-              <span id="triageConsoleSub" class="muted-text">对重点池逐只核对竞价/开盘承接，低开破位或一字顶死直接挂掉</span>
+              <div class="triage-title-row">
+                <h2 style="margin:0;font-size:17px;">开盘 15 分钟作战台（09:15–09:30）</h2>
+                <span id="triagePhaseBadge" class="triage-phase-badge hidden">--</span>
+              </div>
+              <span id="triageConsoleSub" class="muted-text">左侧对照昨日重点作战卡，右侧实时追踪 ≥ +7% 异动股，两边重合自动高亮「双向共振」</span>
             </div>
             <div id="triageSummaryPills" class="triage-pills"></div>
           </div>
 
+          <div id="triageResonanceBar" class="triage-resonance-bar hidden"></div>
+
           <div id="triageEmptyState" class="empty-run-state hidden">
-            <h2>本次运行尚未执行开盘前 15 分钟检测</h2>
-            <p>请在桌面 Agent 说「跑开盘 15 分钟竞价检测」（或执行 <code>archo.py run triage</code>），完成后此处自动展示保留作战与直接挂掉清单。</p>
+            <h2>当前未进入 09:15–09:30 竞价窗口或尚未触发检测</h2>
+            <p>实盘请于交易日 09:15–09:30 在桌面 Agent 说「跑开盘 15 分钟竞价检测」（或执行 <code>archo.py run triage</code>），系统只读拉取免费公开行情，不编造、不预填数据。</p>
           </div>
 
-          <div id="triageTableWrap" class="triage-table-wrap hidden">
-            <table class="triage-table">
-              <thead>
-                <tr>
-                  <th>标的</th>
-                  <th>判定</th>
-                  <th>昨收</th>
-                  <th>竞价 / 开盘</th>
-                  <th>突破预警价</th>
-                  <th>破位防守价</th>
-                  <th>前15分达标额</th>
-                  <th>判定理由</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="triageTableBody"></tbody>
-            </table>
+          <div id="triageSplitWrap" class="triage-split-grid hidden">
+            <!-- 左栏：昨日重点标的 + 绝对数字作战卡 -->
+            <div class="triage-col-card">
+              <div class="triage-col-head">
+                <strong>昨日重点池（作战卡对照）</strong>
+                <span id="triageFocusCount" class="muted-text">0 只</span>
+              </div>
+              <div id="triageFocusList" class="triage-col-body"></div>
+            </div>
+
+            <!-- 右栏：今日 >= +7% 异动池 -->
+            <div class="triage-col-card">
+              <div class="triage-col-head">
+                <strong>今日 ≥ +7% 异动池</strong>
+                <span id="triageAnomalyMeta" class="muted-text">0 只</span>
+              </div>
+              <div id="triageAnomalyList" class="triage-col-body"></div>
+            </div>
           </div>
         </div>
       </section>

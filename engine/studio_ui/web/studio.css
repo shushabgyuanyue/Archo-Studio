@@ -695,6 +695,88 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .callout-panel-head h3 { margin: 0; font-size: 13px; font-weight: 650; color: var(--ink-primary); }
 .callout-svg-wrap { width: 100%; height: 122px; }
+.treemap-wrap { width: 100%; height: 122px; padding-top: 4px; }
+.treemap-grid { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 4px; }
+.treemap-row { display: flex; gap: 4px; min-height: 0; }
+.treemap-tile {
+  border: 0;
+  border-radius: 7px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  transition: filter .14s ease, transform .12s ease;
+}
+.treemap-tile:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.tm-name { font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.2; }
+.tm-meta { font-size: 10.5px; opacity: 0.88; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 开盘15分钟双栏共振作战台 */
+.triage-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 3px; }
+.triage-phase-badge {
+  font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+}
+.triage-phase-badge.live { background: var(--down-bg); color: var(--down); }
+.triage-phase-badge.closed { background: var(--warn-bg); color: var(--warn); }
+.status-pill.st-res { background: #1c1d20; color: #ffffff; }
+.triage-resonance-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; border-radius: 12px; background: #1c1d20; color: #ffffff;
+}
+.res-bar-label { font-size: 13px; font-weight: 650; letter-spacing: 0.2px; }
+.res-bar-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.res-chip {
+  border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.12); color: #ffffff;
+  border-radius: 8px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.res-chip:hover { background: rgba(255,255,255,0.22); }
+.triage-split-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; flex: 1; min-height: 0;
+}
+.triage-col-card {
+  display: flex; flex-direction: column; min-height: 0;
+  border: 1px solid #e6e6ea; border-radius: 14px; background: #ffffff; overflow: hidden;
+}
+.triage-col-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 11px 14px; border-bottom: 1px solid var(--line); background: #fbfbfc; font-size: 13.5px;
+}
+.triage-col-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.triage-item-card {
+  border: 1px solid #ececf0; border-radius: 10px; padding: 10px 12px; background: #ffffff;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.triage-item-card.is-dropped { opacity: 0.56; background: #fafafa; }
+.triage-item-card.is-dropped .ti-id strong { text-decoration: line-through; }
+.triage-item-card.is-resonance, .triage-anom-row.is-resonance {
+  border-color: #1c1d20; box-shadow: 0 0 0 1px #1c1d20 inset; background: #fafafe;
+}
+.ti-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ti-id { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; }
+.ti-quote { display: flex; align-items: baseline; gap: 6px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ti-nums { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+.ti-nums b { color: var(--ink-primary); font-weight: 650; }
+.ti-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ti-reason { font-size: 12px; color: var(--ink-secondary); flex: 1; min-width: 0; }
+.ti-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.res-badge {
+  display: inline-block; padding: 1px 7px; border-radius: 999px;
+  background: #1c1d20; color: #ffffff; font-size: 10.5px; font-weight: 650;
+}
+.triage-anom-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 9px 12px; border: 1px solid #ececf0; border-radius: 10px; background: #ffffff;
+}
+.anom-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.anom-sector { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: #f3f3f6; color: #52525b; }
+.anom-sub { display: flex; gap: 12px; font-size: 11.5px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+.anom-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.anom-price { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .callout-donut-svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .donut-seg { transition: opacity .15s ease, stroke-width .15s ease; }
 .donut-seg.clickable { cursor: pointer; }

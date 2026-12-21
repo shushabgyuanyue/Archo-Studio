@@ -311,39 +311,69 @@
       });
     }
 
-    // 黑白灰 6 阶极简色系（彻底去除杂色）
-    const monoPalette = ["#18181b", "#3f3f46", "#63636e", "#8e8e98", "#b4b4be", "#d4d4dc"];
+    // 克制低饱和金融色盘（区分清晰但不刺眼，与黑白灰底板协调）
+    const mutedDonutPalette = ["#9f3a38", "#b47329", "#3b5b7a", "#5c667a", "#3d7468", "#7d8590"];
+    const treemapPalette = [
+      { bg: "#2f4858", ink: "#ffffff" },
+      { bg: "#466373", ink: "#ffffff" },
+      { bg: "#7d4f47", ink: "#ffffff" },
+      { bg: "#5b6d5b", ink: "#ffffff" },
+      { bg: "#8c6d46", ink: "#ffffff" },
+      { bg: "#64697d", ink: "#ffffff" },
+      { bg: "#7c858e", ink: "#ffffff" },
+      { bg: "#9aa1a9", ink: "#1c1d20" },
+    ];
 
-    // 1. 近期涨停热点板块（黑白灰外拉折线环形图）
-    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 6);
+    function renderSectorTreemap(container, items, totalS1, onTileClick) {
+      if (!container || !items.length) return;
+      const top = items.slice(0, 8);
+      // Row 1: Top 3 sectors; Row 2: Next up to 5 sectors (area proportional via flex-grow)
+      const row1 = top.slice(0, 3);
+      const row2 = top.slice(3, 8);
+      const sum1 = row1.reduce((a, b) => a + (b.count || 0), 0) || 1;
+      const sum2 = row2.reduce((a, b) => a + (b.count || 0), 0);
+
+      const renderRow = (rowItems, offsetIdx, rowGrow) => {
+        const tiles = rowItems
+          .map((s, idx) => {
+            const pal = treemapPalette[(offsetIdx + idx) % treemapPalette.length];
+            return `
+              <button type="button" class="treemap-tile" data-sector="${s.sector}" style="flex:${Math.max(1, s.count)} 1 0;background:${pal.bg};color:${pal.ink};" title="${s.sector}：${s.count} 只（占初筛 ${s.pct}%）">
+                <span class="tm-name">${s.sector}</span>
+                <span class="tm-meta">${s.count}只 · ${s.pct}%</span>
+              </button>
+            `;
+          })
+          .join("");
+        return `<div class="treemap-row" style="flex:${rowGrow} 1 0;">${tiles}</div>`;
+      };
+
+      const rowsHtml = row2.length
+        ? renderRow(row1, 0, Math.max(52, Math.round((sum1 / (sum1 + sum2)) * 100))) +
+          renderRow(row2, 3, Math.max(40, Math.round((sum2 / (sum1 + sum2)) * 100)))
+        : renderRow(row1, 0, 100);
+
+      container.innerHTML = `<div class="treemap-grid">${rowsHtml}</div>`;
+      container.querySelectorAll(".treemap-tile").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (onTileClick && btn.dataset.sector) onTileClick(btn.dataset.sector);
+        });
+      });
+    }
+
+    // 1. 近期涨停热点板块（矩形热力方块图，面积按家数，点击穿透看全部）
+    const secDist = ((run.stage1 && run.stage1.sector_distribution) || []).slice(0, 8);
     const secBox = $("sectorBox");
     if (secDist.length) {
       secBox.classList.remove("hidden");
       const totalS1 = counts.stage1_candidates || 0;
-      $("cntStage1Sec").textContent = "点击扇区或标签看全部";
-      const topSum = secDist.reduce((a, b) => a + b.count, 0);
-      const secSegs = secDist.map((s, i) => ({
-        key: s.sector,
-        label: s.sector,
-        value: s.count,
-        pct: s.pct,
-        color: monoPalette[i % monoPalette.length],
-      }));
-      if (totalS1 > topSum) {
-        secSegs.push({
-          key: null,
-          label: "其他板块",
-          value: totalS1 - topSum,
-          pct: Number(((totalS1 - topSum) / Math.max(totalS1, 1) * 100).toFixed(1)),
-          color: "#ececf0",
-        });
-      }
-      renderCalloutDonut($("sectorDonutWrap"), secSegs, String(totalS1), "初筛总数", (secKey) => openDrilldown("sector", secKey));
+      $("cntStage1Sec").textContent = `初筛 ${totalS1} 只 · 面积按家数 · 点击看全部`;
+      renderSectorTreemap($("sectorTreemapWrap"), secDist, totalS1, (secKey) => openDrilldown("sector", secKey));
     } else {
       secBox.classList.add("hidden");
     }
 
-    // 2. 二筛排除原因（黑白灰外拉折线环形图）
+    // 2. 二筛排除原因（低饱和金融色盘外拉折线环形图）
     const summary = run.stage2_summary || {};
     const bd = summary.breakdown || [];
     const bdBox = $("breakdownBox");
@@ -356,7 +386,7 @@
         label: it.reason.replace(/（.*?）/g, ""),
         value: it.count,
         pct: it.pct_of_pool,
-        color: monoPalette[i % monoPalette.length],
+        color: mutedDonutPalette[i % mutedDonutPalette.length],
       }));
       renderCalloutDonut($("bdDonutWrap"), bdSegs, String(totalEx), "二筛排除", (reasonKey) => openDrilldown("reason", reasonKey));
     } else {
@@ -853,51 +883,110 @@
     const run = state.run;
     const triage = run && run.preopen_triage;
     const emptyEl = $("triageEmptyState");
-    const wrapEl = $("triageTableWrap");
+    const splitEl = $("triageSplitWrap");
     const pillsEl = $("triageSummaryPills");
-    const tbody = $("triageTableBody");
+    const phaseEl = $("triagePhaseBadge");
+    const resBar = $("triageResonanceBar");
+    const focusListEl = $("triageFocusList");
+    const anomListEl = $("triageAnomalyList");
 
     if (!triage) {
       emptyEl.classList.remove("hidden");
-      wrapEl.classList.add("hidden");
+      splitEl.classList.add("hidden");
+      phaseEl.classList.add("hidden");
+      resBar.classList.add("hidden");
       pillsEl.innerHTML = "";
       return;
     }
     emptyEl.classList.add("hidden");
-    wrapEl.classList.remove("hidden");
-    $("triageConsoleSub").textContent = `评估时间：${triage.evaluated_at || "--"} · 重点池 ${triage.total_focus} 只（保留 ${triage.kept_count} · 挂掉 ${triage.dropped_count} · 待核实 ${triage.unverified_count}）`;
+    splitEl.classList.remove("hidden");
+
+    const phase = triage.session_phase || {};
+    if (phase.label) {
+      phaseEl.textContent = phase.label;
+      phaseEl.className = "triage-phase-badge " + (phase.is_live_window ? "live" : "closed");
+      phaseEl.classList.remove("hidden");
+    } else {
+      phaseEl.classList.add("hidden");
+    }
+
+    const anomalies = triage.anomalies || [];
+    const anomMeta = triage.anomaly_meta || {};
+    const resCount = triage.resonance_count || 0;
+
+    $("triageConsoleSub").textContent = `快照时间：${anomMeta.quote_time || triage.evaluated_at || "--"} · 数据源：${anomMeta.source || "腾讯公开行情(只读 · 约3-5秒延迟 · 0费用)"}`;
     pillsEl.innerHTML = `
+      <span class="status-pill ${resCount > 0 ? "st-res" : ""}">双向共振 ${resCount}</span>
       <span class="status-pill st-ok">保留作战 ${triage.kept_count}</span>
       <span class="status-pill st-fail">直接挂掉 ${triage.dropped_count}</span>
-      <span class="status-pill st-wait">待核实 ${triage.unverified_count}</span>
+      <span class="status-pill">≥+7%异动 ${anomalies.length}</span>
     `;
 
-    const allRows = [...(triage.kept || []), ...(triage.unverified || []), ...(triage.dropped || [])];
-    tbody.innerHTML = "";
-    allRows.forEach((it) => {
+    // 双向共振高亮条
+    const resItems = [...(triage.kept || []), ...(triage.dropped || []), ...(triage.unverified || [])].filter((x) => x.is_resonance);
+    if (resItems.length) {
+      resBar.classList.remove("hidden");
+      resBar.innerHTML = `
+        <span class="res-bar-label">双向共振（昨日重点 ∩ 今日 ≥+7% 异动）</span>
+        <div class="res-bar-chips">
+          ${resItems
+            .map((it) => {
+              const chg = (it.quote && (it.quote.change_pct ?? it.quote.open_pct)) ?? null;
+              return `<button type="button" class="res-chip" data-jump="${it.symbol}"><strong>${it.name}</strong> ${it.symbol} <span>${fmtPct(chg)}</span></button>`;
+            })
+            .join("")}
+        </div>
+      `;
+      resBar.querySelectorAll("[data-jump]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.selectedSymbol = btn.dataset.jump;
+          document.querySelector('[data-view="view-workbench"]').click();
+        });
+      });
+    } else {
+      resBar.classList.add("hidden");
+    }
+
+    // 左栏：昨日重点标的 + 绝对数字作战卡
+    const allFocus = [...(triage.kept || []), ...(triage.unverified || []), ...(triage.dropped || [])];
+    $("triageFocusCount").textContent = `${allFocus.length} 只（保留 ${triage.kept_count} · 挂掉 ${triage.dropped_count}）`;
+    focusListEl.innerHTML = "";
+    allFocus.forEach((it) => {
       const q = it.quote || {};
       const bc = it.battle_card || {};
-      const tr = document.createElement("tr");
-      if (it.triage_code === "dropped") tr.className = "row-dropped";
-      tr.innerHTML = `
-        <td><strong>${it.name}</strong> <span class="muted-text">${it.symbol}</span></td>
-        <td><span class="triage-chip ${it.triage_code}" style="margin:0;">${it.triage_status}</span></td>
-        <td>${q.prev_close ? Number(q.prev_close).toFixed(2) : "--"}</td>
-        <td>${q.open_price ? Number(q.open_price).toFixed(2) : "未获取"} <span class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</span></td>
-        <td>${bc.breakout_alert_price ? Number(bc.breakout_alert_price).toFixed(2) : "--"}</td>
-        <td>${bc.stop_alert_price ? Number(bc.stop_alert_price).toFixed(2) : "--"}</td>
-        <td>${bc.target_15m_amount_yi ? bc.target_15m_amount_yi + "亿" : "--"}</td>
-        <td class="reason-cell">${it.reason || ""}</td>
-        <td>
-          <button type="button" class="btn btn-subtle btn-xs" data-jump="${it.symbol}">看图</button>
-          <button type="button" class="btn btn-subtle btn-xs" data-copy="${bc.alert_copy_text || ""}">复制预警</button>
-        </td>
+      const card = document.createElement("div");
+      card.className = "triage-item-card" + (it.triage_code === "dropped" ? " is-dropped" : "") + (it.is_resonance ? " is-resonance" : "");
+      card.innerHTML = `
+        <div class="ti-top">
+          <div class="ti-id">
+            <strong>${it.name}</strong>
+            <span class="muted-text">${it.symbol}</span>
+            ${it.is_resonance ? '<span class="res-badge">双向共振</span>' : ""}
+            <span class="triage-chip ${it.triage_code}" style="margin:0;">${it.triage_status}</span>
+          </div>
+          <div class="ti-quote">
+            <span>${q.open_price ? Number(q.open_price).toFixed(2) : "未获取"}</span>
+            <strong class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</strong>
+          </div>
+        </div>
+        <div class="ti-nums">
+          <span>突破 <b>${bc.breakout_alert_price ? Number(bc.breakout_alert_price).toFixed(2) : "--"}</b></span>
+          <span>防守 <b>${bc.stop_alert_price ? Number(bc.stop_alert_price).toFixed(2) : "--"}</b></span>
+          <span>前15分额 <b>${bc.target_15m_amount_yi ? bc.target_15m_amount_yi + "亿" : "--"}</b></span>
+        </div>
+        <div class="ti-foot">
+          <span class="ti-reason">${it.reason || ""}</span>
+          <div class="ti-actions">
+            <button type="button" class="btn btn-subtle btn-xs" data-jump="${it.symbol}">看图</button>
+            <button type="button" class="btn btn-subtle btn-xs" data-copy="${bc.alert_copy_text || ""}">复制预警</button>
+          </div>
+        </div>
       `;
-      tr.querySelector("[data-jump]").addEventListener("click", () => {
+      card.querySelector("[data-jump]").addEventListener("click", () => {
         state.selectedSymbol = it.symbol;
         document.querySelector('[data-view="view-workbench"]').click();
       });
-      const cpBtn = tr.querySelector("[data-copy]");
+      const cpBtn = card.querySelector("[data-copy]");
       cpBtn.addEventListener("click", () => {
         if (navigator.clipboard && bc.alert_copy_text) {
           navigator.clipboard.writeText(bc.alert_copy_text);
@@ -905,8 +994,40 @@
           setTimeout(() => { cpBtn.textContent = "复制预警"; }, 1200);
         }
       });
-      tbody.appendChild(tr);
+      focusListEl.appendChild(card);
     });
+
+    // 右栏：今日 >= +7% 异动池
+    $("triageAnomalyMeta").textContent = `扫描 ${anomMeta.scanned_count || 0} 只 · 命中 ≥+${anomMeta.min_change_pct || 7}% 共 ${anomalies.length} 只`;
+    anomListEl.innerHTML = "";
+    if (!anomalies.length) {
+      anomListEl.innerHTML = `<div class="muted-text" style="padding:28px 16px;text-align:center;">当前快照暂无涨幅 ≥ +${anomMeta.min_change_pct || 7}% 的异动标的</div>`;
+    } else {
+      anomalies.forEach((a) => {
+        const row = document.createElement("div");
+        row.className = "triage-anom-row" + (a.is_resonance ? " is-resonance" : "");
+        row.innerHTML = `
+          <div class="anom-main">
+            <div class="ti-id">
+              <strong>${a.name}</strong>
+              <span class="muted-text">${a.symbol}</span>
+              <span class="anom-sector">${a.sector || "未分类"}</span>
+              ${a.is_resonance ? '<span class="res-badge">双向共振</span>' : ""}
+            </div>
+            <div class="anom-sub">
+              <span>成交额 ${a.amount_yi != null ? a.amount_yi.toFixed(2) + "亿" : "--"}</span>
+              <span>换手 ${a.turnover_pct != null ? Number(a.turnover_pct).toFixed(1) + "%" : "--"}</span>
+              <span>开盘 ${fmtPct(a.open_pct)}</span>
+            </div>
+          </div>
+          <div class="anom-right">
+            <div class="anom-price">${a.latest_price != null ? Number(a.latest_price).toFixed(2) : "--"}</div>
+            <span class="pct-pill pct-up">${fmtPct(a.change_pct)}</span>
+          </div>
+        `;
+        anomListEl.appendChild(row);
+      });
+    }
   }
 
   function bindEvents() {

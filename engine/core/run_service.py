@@ -38,7 +38,7 @@ from .local_kline_store import (
     load_bars_for_symbol_readonly,
     screen_local_universe,
 )
-from .preopen_triage import evaluate_preopen_triage, fetch_dual_source_quotes
+from .preopen_triage import evaluate_preopen_triage, fetch_dual_source_quotes, scan_intraday_anomalies
 from .strategy_engine import evaluate_stage2_stock
 from .ths_screener import (
     ensure_default_replay_pack,
@@ -847,7 +847,21 @@ def run_preopen_triage_for_run(
 
     fetcher = quote_fetcher or fetch_dual_source_quotes
     quotes = fetcher(focus_syms)
-    triage = evaluate_preopen_triage(run.get("candidates") or [], quotes, rules=rules)
+    anomaly_scan = None
+    if quote_fetcher is None:
+        # Scan stage-1 active universe (plus focus) for >= +7% live/intraday anomalies via free Tencent batch quotes
+        stage1_syms = [c["symbol"] for c in (run.get("candidates") or [])]
+        sec_map = {
+            c["symbol"]: (c.get("sector") or (c.get("stage1_raw") or {}).get("sector") or "未分类")
+            for c in (run.get("candidates") or [])
+        }
+        anomaly_scan = scan_intraday_anomalies(
+            universe_symbols=list(dict.fromkeys(focus_syms + stage1_syms)),
+            focus_symbols=focus_syms,
+            sector_map=sec_map,
+            min_change_pct=7.0,
+        )
+    triage = evaluate_preopen_triage(run.get("candidates") or [], quotes, rules=rules, anomaly_scan=anomaly_scan)
 
     with _RUN_LOCK:
         latest_run = _read_json_readonly(path) or run
@@ -865,11 +879,16 @@ def run_preopen_triage_for_run(
         "ok": True,
         "run_id": target_id,
         "evaluated_at": triage["evaluated_at"],
+        "session_phase": triage.get("session_phase"),
         "total_focus": triage["total_focus"],
         "kept_count": triage["kept_count"],
         "dropped_count": triage["dropped_count"],
         "unverified_count": triage["unverified_count"],
+        "resonance_count": triage.get("resonance_count", 0),
+        "resonance_symbols": triage.get("resonance_symbols") or [],
+        "anomaly_count": len(triage.get("anomalies") or []),
         "kept": triage["kept"],
         "dropped": triage["dropped"],
         "unverified": triage["unverified"],
+        "anomalies": triage.get("anomalies") or [],
     }
