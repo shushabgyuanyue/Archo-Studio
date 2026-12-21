@@ -883,7 +883,7 @@
     const kw = ($("drillFilterInput").value || "").trim().toLowerCase();
     const list = (state.drillItems || []).filter((c) => !kw || c.symbol.includes(kw) || (c.name || "").toLowerCase().includes(kw));
     if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted-text" style="text-align:center;padding:24px;">无匹配股票</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted-text" style="text-align:center;padding:24px;">无匹配股票</td></tr>';
       return;
     }
     tbody.innerHTML = "";
@@ -909,12 +909,7 @@
         <td style="text-align:right;font-weight:600;font-variant-numeric:tabular-nums;">${c.latest_price !== null && c.latest_price !== undefined ? Number(c.latest_price).toFixed(2) : "--"}</td>
         <td style="text-align:right;"><span class="pct-pill ${pctCls}">${fmtPct(c.change_pct)}</span></td>
         <td><div class="reason-tags-wrap">${tagsHtml || "--"}</div></td>
-        <td style="text-align:right;"><button type="button" class="drill-jump-btn" data-jump="${c.symbol}">看图 ›</button></td>
       `;
-      tr.querySelector("[data-jump]").addEventListener("click", () => {
-        state.selectedSymbol = c.symbol;
-        document.querySelector('[data-view="view-workbench"]').click();
-      });
       tbody.appendChild(tr);
     });
   }
@@ -1138,7 +1133,6 @@
           </div>
           <div class="td-actions">
             ${bc && bc.alert_copy_text ? `<button type="button" id="btnTdCopy" class="btn btn-subtle btn-sm">复制预警价</button>` : ""}
-            <button type="button" id="btnTdChart" class="btn btn-primary btn-sm">看日K图 ›</button>
           </div>
         </div>
 
@@ -1379,6 +1373,7 @@
       if (!state.run) return;
       const st = state.run.strategy || {};
       const rules = st.stage2_rules || {};
+      $("stratModalCard").classList.remove("modal-wide");
       $("stratModalTitle").textContent = `${st.name || st.id || "当前策略"} ${st.version || ""}`.trim();
       $("stratModalBody").innerHTML = `
         <div class="strat-steps">
@@ -1420,6 +1415,79 @@
         <p class="strat-foot-note">如需调整任意阈值或新增策略，直接在桌面 Agent 对话下达即可自动生成新版本，不覆盖旧版。</p>
       `;
       $("strategyModal").classList.remove("hidden");
+    });
+    $("btnBacktestDocs").addEventListener("click", async () => {
+      $("stratModalCard").classList.add("modal-wide");
+      $("stratModalTitle").textContent = "历史回测记录与核心结论";
+      $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">正在读取回测归档...</div>';
+      $("strategyModal").classList.remove("hidden");
+      try {
+        const res = await apiGet("/api/backtest-docs");
+        const docs = (res && res.docs) || [];
+        if (!docs.length) {
+          $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">暂无回测归档文档（在桌面 Agent 下达回测指令后自动沉淀至此）</div>';
+          return;
+        }
+        const renderMd = (md) => {
+          const lines = md.split(/\r?\n/);
+          let html = "";
+          let inTable = false;
+          let inList = false;
+          const fmtInline = (s) =>
+            s
+              .replace(/&/g, "&amp;")
+              .replace(/</g, "&lt;")
+              .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+              .replace(/`([^`]+)`/g, "<code>$1</code>");
+          for (const raw of lines) {
+            const ln = raw.trim();
+            if (!ln) {
+              if (inTable) { html += "</tbody></table></div>"; inTable = false; }
+              if (inList) { html += "</ul>"; inList = false; }
+              continue;
+            }
+            if (ln.startsWith("|") && ln.endsWith("|")) {
+              const cells = ln.slice(1, -1).split("|").map((c) => c.trim());
+              if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+              if (!inTable) {
+                if (inList) { html += "</ul>"; inList = false; }
+                html += '<div class="bt-table-wrap"><table class="bt-table"><thead><tr>' + cells.map((c) => `<th>${fmtInline(c)}</th>`).join("") + "</tr></thead><tbody>";
+                inTable = true;
+              } else {
+                html += "<tr>" + cells.map((c) => `<td>${fmtInline(c)}</td>`).join("") + "</tr>";
+              }
+              continue;
+            }
+            if (inTable) { html += "</tbody></table></div>"; inTable = false; }
+            if (ln.startsWith("### ")) { html += `<h4 class="bt-h3">${fmtInline(ln.slice(4))}</h4>`; continue; }
+            if (ln.startsWith("## ")) { html += `<h3 class="bt-h2">${fmtInline(ln.slice(3))}</h3>`; continue; }
+            if (ln.startsWith("# ")) { html += `<h2 class="bt-h1">${fmtInline(ln.slice(2))}</h2>`; continue; }
+            if (ln.startsWith("> ")) { html += `<blockquote class="bt-quote">${fmtInline(ln.slice(2))}</blockquote>`; continue; }
+            if (ln.startsWith("- ") || /^\d+\.\s/.test(ln)) {
+              if (!inList) { html += '<ul class="bt-list">'; inList = true; }
+              html += `<li>${fmtInline(ln.replace(/^(-\s|\d+\.\s)/, ""))}</li>`;
+              continue;
+            }
+            if (inList) { html += "</ul>"; inList = false; }
+            html += `<p class="bt-p">${fmtInline(ln)}</p>`;
+          }
+          if (inTable) html += "</tbody></table></div>";
+          if (inList) html += "</ul>";
+          return html;
+        };
+        const tabs = docs.length > 1
+          ? `<div class="bt-doc-tabs">${docs.map((d, i) => `<button type="button" class="bt-doc-tab${i === 0 ? " active" : ""}" data-bti="${i}">${d.filename.replace(/\.md$/, "")}</button>`).join("")}</div>`
+          : "";
+        $("stratModalBody").innerHTML = `${tabs}<div id="btDocContent" class="bt-doc-content">${renderMd(docs[0].content)}</div>`;
+        $("stratModalBody").querySelectorAll(".bt-doc-tab").forEach((b) => {
+          b.addEventListener("click", () => {
+            $("stratModalBody").querySelectorAll(".bt-doc-tab").forEach((x) => x.classList.toggle("active", x === b));
+            $("btDocContent").innerHTML = renderMd(docs[Number(b.dataset.bti)].content);
+          });
+        });
+      } catch (err) {
+        $("stratModalBody").innerHTML = `<div class="muted-text">读取回测文档失败：${err}</div>`;
+      }
     });
     $("btnCloseStratModal").addEventListener("click", () => $("strategyModal").classList.add("hidden"));
     $("strategyModal").addEventListener("click", (e) => { if (e.target === $("strategyModal")) $("strategyModal").classList.add("hidden"); });

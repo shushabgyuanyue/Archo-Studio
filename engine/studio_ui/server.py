@@ -159,6 +159,23 @@ class ArchoHandler(BaseHTTPRequestHandler):
                 self._send_json(run_whatif_simulation(date, rtime, sid, ver, param, val))
                 return
 
+            if path == "/api/backtest-docs":
+                docs_dir = Path(__file__).resolve().parent.parent.parent / "docs" / "backtests"
+                items = []
+                if docs_dir.exists() and docs_dir.is_dir():
+                    for p in sorted(docs_dir.glob("*.md"), reverse=True):
+                        if p.name.lower() == "readme.md":
+                            continue
+                        text = p.read_text(encoding="utf-8")
+                        first_h = next((ln.lstrip("# ").strip() for ln in text.splitlines() if ln.startswith("#")), p.stem)
+                        items.append({
+                            "filename": p.name,
+                            "title": first_h,
+                            "content": text,
+                        })
+                self._send_json({"ok": True, "docs": items})
+                return
+
             if path == "/api/backtest":
                 bundle_p = get_data_dir() / "cache" / "backtest_ui_bundle.json"
                 if bundle_p.exists():

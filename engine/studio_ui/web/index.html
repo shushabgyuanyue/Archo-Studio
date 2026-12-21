@@ -87,6 +87,7 @@
         </div>
 
         <div class="top-right">
+          <button type="button" id="btnBacktestDocs" class="strategy-pill strategy-btn" title="查看历史回测记录与结论">回测记录</button>
           <button type="button" id="strategyBadge" class="strategy-pill strategy-btn" title="查看当前策略规则配置">未加载运行</button>
           <span id="runStatusPill" class="status-pill hidden">--</span>
           <button type="button" id="btnToggleEvidence" class="btn btn-subtle btn-sm evidence-toggle-btn" aria-expanded="false">
@@ -283,7 +284,6 @@
                   <th style="width:92px;text-align:right;">最新价</th>
                   <th style="width:104px;text-align:right;">涨跌幅</th>
                   <th>淘汰依据 / 核心结构</th>
-                  <th style="width:92px;text-align:right;">操作</th>
                 </tr>
               </thead>
               <tbody id="drillTableBody"></tbody>
@@ -355,9 +355,9 @@
         </div>
       </section>
     </main>
-    <!-- 轻量策略规则弹窗（点击右上角策略名查看，不占主画布） -->
+    <!-- 轻量策略规则 / 回测记录弹窗（点击顶栏按钮查看，不占主画布） -->
     <div id="strategyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stratModalTitle">
-      <div class="modal-card">
+      <div id="stratModalCard" class="modal-card">
         <div class="modal-head">
           <strong id="stratModalTitle">当前策略规则</strong>
           <button type="button" id="btnCloseStratModal" class="icon-btn" aria-label="关闭">
