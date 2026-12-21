@@ -6,3 +6,5 @@ __pycache__/
 *.log
 data/sessions/current_session.json
 data/pnl/uploads/
+data/browser_profile/
+data/exports/

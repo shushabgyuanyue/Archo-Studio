@@ -223,6 +223,42 @@ def cmd_ui(args: argparse.Namespace) -> None:
     run_server(host=host, port=port)
 
 
+def cmd_ths_export(args: argparse.Namespace) -> None:
+    from scripts.ths_iwencai_export import export_iwencai_list, open_login_window
+    if args.login:
+        _emit(open_login_window())
+    query = args.query
+    if not query:
+        st = load_strategy(args.strategy, args.version)
+        query = (st.get("stage1_ths") or {}).get("query", "")
+    res = export_iwencai_list(
+        query=query,
+        max_candidates=args.max,
+        headless=not args.headed,
+        wait_ms=args.wait_ms,
+        cdp_url=args.cdp_url,
+    )
+    if res.get("ok") and args.run_stage2:
+        from datetime import datetime
+        screen_res = run_screening_pipeline(
+            strategy_id=args.strategy,
+            version=args.version,
+            source="file",
+            date=datetime.now().strftime("%Y-%m-%d"),
+            file_path=res["files"]["csv"],
+        )
+        screen_res["mode"] = "premarket"
+        screen_res["task_status"] = "一筛导出完成 · 二筛完成"
+        saved = save_session(screen_res)
+        res["stage2"] = {
+            "revision": saved["revision"],
+            "focus_count": len(saved["stage2_focus"]),
+            "excluded_count": len(saved["stage2_excluded"]),
+            "unverified_count": len(saved["stage2_unverified"]),
+        }
+    _emit(res, exit_code=0 if res.get("ok") else 1)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="archo", description="Archo Studio 确定性策略辅助 CLI 内核")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -303,6 +339,18 @@ def build_parser() -> argparse.ArgumentParser:
     ui.add_argument("--host", default=None)
     ui.add_argument("--port", type=int, default=None)
     ui.set_defaults(func=cmd_ui)
+
+    te = sub.add_parser("ths-export", help="同花顺问财 DOM/XHR 列表导出脚本（含诊断信息）")
+    te.add_argument("--login", action="store_true", help="打开可见浏览器完成一次同花顺登录并持久化会话")
+    te.add_argument("--strategy", default="limit-up-tight")
+    te.add_argument("--version", default="v1.0")
+    te.add_argument("--query", default=None)
+    te.add_argument("--max", type=int, default=40)
+    te.add_argument("--headed", action="store_true")
+    te.add_argument("--wait-ms", type=int, default=6000)
+    te.add_argument("--cdp-url", default=None)
+    te.add_argument("--run-stage2", action="store_true", help="导出后自动执行二筛并同步 Studio")
+    te.set_defaults(func=cmd_ths_export)
 
     return p
 

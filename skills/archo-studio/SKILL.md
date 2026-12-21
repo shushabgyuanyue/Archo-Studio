@@ -17,12 +17,11 @@ metadata:
 所有命令通过 `C:\Users\linqz\AppData\Local\Python\bin\python.exe -X utf8 "d:\Archo Studio\engine\archo.py" <子命令>` 执行：
 
 1. **一次任务拿到重点标的（一筛同花顺 + 二筛形态）**
-   - **推荐链路（Agent 网页直操，不依赖受限导出按钮）**：
-     1. 用真实浏览器打开 `https://www.iwencai.com`（若遇登录或人机验证交由用户在浏览器中完成，绝不绕过）；
-     2. 输入当前策略 YAML 中 `stage1_ths.query` 的自然语言问句；
-     3. 直接读取首屏已展示的可见标的列表（代码与简称），调用 `screen --strategy limit-up-tight --version v1.0 --source symbols --symbols "002261 拓维信息,603019 中科曙光,..."` 自动拉取日线并跑完二筛与画线；
-   - **剪贴板一键解析**：用户在同花顺网页/客户端 `Ctrl+C` 复制选股结果后，直接执行 `screen --strategy limit-up-tight --version v1.0 --source clipboard`；
-   - **其他模式**：`--source file --file <同花顺导出.csv>`（本地导出文件）或 `--source replay --date 2026-12-18`（历史交易日回放）。
+   - **主路径（DOM/XHR 导出脚本，不走视觉截图、不依赖受限 Excel 导出按钮）**：
+     - 首次需登录：`ths-export --login`（弹出可见浏览器由用户正常登录一次，会话保存在本地 `data/browser_profile/iwencai`）；
+     - 一键导出并衔接二筛：`ths-export --strategy limit-up-tight --version v1.0 --run-stage2`（也支持 `--cdp-url http://127.0.0.1:9222` 复用已登录浏览器）；
+     - **故障自愈规则**：若返回 `status: "dom_parse_failed"`，Agent 读取返回的 `diagnostics`（表头、选择器、页面片段）直接修复 `engine/scripts/ths_iwencai_export.py` 后重试；若返回 `needs_login` 或 `captcha_gate`，交由用户在浏览器登录/验证，严禁绕过。
+   - **备选路径**：`--source clipboard`（复制后剪贴板直读）、`--source file --file <csv>`、`--source replay --date 2026-12-18`。
    - 后台严格保留 `stage1_candidates`、`stage2_focus`、`stage2_excluded`、`stage2_unverified`，用户只看一份重点名单，需要时可展开核查原候选与排除理由。
 
 2. **语音讨论与盘前预演（不误改策略原版）**

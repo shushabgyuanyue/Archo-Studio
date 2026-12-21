@@ -34,6 +34,21 @@ def test_parse_ths_visible_table_text():
     assert parsed[2]["name"] == "浪潮信息"
 
 
+def test_ths_export_script_dom_rows_and_csv():
+    from scripts.ths_iwencai_export import _rows_to_candidates, save_export_files
+    dom_res = {
+        "rows": [
+            ["1", "002261", "拓维信息", "25.88", "+7.48%"],
+            ["2", "603019", "中科曙光", "64.18", "+3.82%"],
+        ]
+    }
+    cands = _rows_to_candidates(dom_res, max_candidates=20)
+    assert len(cands) == 2
+    assert cands[0]["symbol"] == "002261" and cands[0]["name"] == "拓维信息"
+    files = save_export_files(cands, "test query")
+    assert Path(files["csv"]).exists() and Path(files["json"]).exists()
+
+
 def test_stage1_stage2_traceable_and_unverified_not_guessed():
     res = run_screening_pipeline("limit-up-tight", "v1.0", source="replay", date="2026-12-18")
     assert res["ok"] is True
