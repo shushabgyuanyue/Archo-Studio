@@ -1,410 +1,123 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Archo Studio</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Archo Studio · 策略工程工作台</title>
   <link rel="stylesheet" href="/assets/studio.css" />
 </head>
 <body>
-  <div id="appShell" class="app-shell">
-    <!-- 236px 可收起浅灰单侧栏（参照阿秋出片工作台） -->
-    <aside id="sidebar" class="sidebar" aria-label="主侧栏">
-      <div class="sidebar-top">
-        <div class="studio-brand">
-          <span class="studio-logo" aria-hidden="true">
-            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-8"/><path d="M16 6h4v4"/></svg>
-          </span>
-          <span>Archo Studio</span>
-        </div>
-
-        <nav class="side-nav" aria-label="主导航">
-          <button type="button" class="side-nav-btn active" data-view="view-workbench">
-            <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 10h18M9 10v10"/></svg>
-            <span>工作台</span>
-          </button>
-          <button type="button" class="side-nav-btn" data-view="view-replay">
-            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
-            <span>策略回放</span>
-          </button>
-          <button type="button" class="side-nav-btn" data-view="view-pnl">
-            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
-            <span>盈亏日志</span>
-          </button>
-        </nav>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">A</div>
+      <div>
+        <div class="brand-title">Archo Studio</div>
+        <div class="brand-sub">策略工程驱动 · 操作预演台</div>
       </div>
+    </div>
 
-      <!-- 工作台名单区：直接挂在侧栏下方，不额外开二级侧栏 -->
-      <div id="sidebarWatchlist" class="sidebar-watchlist">
-        <label class="search-box">
-          <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-          <input id="watchlistSearch" type="search" placeholder="搜索代码或简称" autocomplete="off" />
-        </label>
+    <div class="mood-bar" id="moodBar">
+      <span class="mood-label">短线情绪</span>
+      <button class="mood-pill" data-mood="强情绪">强情绪</button>
+      <button class="mood-pill" data-mood="分歧轮动">分歧轮动</button>
+      <button class="mood-pill" data-mood="退潮冰点">退潮冰点</button>
+    </div>
 
-        <div id="watchlistScroll" class="watchlist-scroll">
-          <div class="list-group-head">
-            <span>盘前重点</span>
-            <span id="focusCount" class="muted-num">0</span>
-          </div>
-          <div id="focusList" class="stock-list"></div>
+    <nav class="view-tabs">
+      <button class="tab-btn active" data-view="project">策略工程台</button>
+      <button class="tab-btn" data-view="arena">3 策略对比</button>
+    </nav>
+  </header>
 
-          <div class="list-group-head" style="margin-top:14px;">
-            <span>盘中新异动</span>
-            <span id="anomalyCount" class="muted-num">0</span>
-          </div>
-          <div id="anomalyList" class="stock-list"></div>
-        </div>
-
-        <div class="sidebar-footer">
-          <button type="button" id="btnInspectAudit" class="subtle-link-btn">
-            <svg class="ui-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10v6"/><circle cx="12" cy="7.5" r="0.5"/></svg>
-            <span id="auditSummaryText">原候选 / 排除 / 未验证</span>
-          </button>
-        </div>
+  <div class="shell">
+<aside class="project-rail">
+      <div class="rail-head">
+        <span>核心策略工程</span>
+        <span class="rail-count" id="coreCount">3 个</span>
       </div>
+      <div class="project-list" id="projectList"></div>
+      <div class="rail-tip" id="moodAdvice"></div>
     </aside>
-
-    <!-- 窄屏侧栏遮罩 -->
-    <div id="sidebarBackdrop" class="backdrop hidden" aria-hidden="true"></div>
-
-    <!-- 纯白主画布 -->
-    <main class="main-canvas">
-      <header class="top-bar">
-        <div class="top-left">
-          <button type="button" id="btnToggleSidebar" class="icon-btn" title="展开或收起侧栏" aria-label="切换侧栏">
-            <svg class="ui-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
-          </button>
-          <h1 id="pageTitle" class="page-title">工作台</h1>
-          <span id="tradeDateBadge" class="meta-date">2026-12-18</span>
-          <span id="demoBadge" class="demo-tag hidden">演示</span>
+<main class="stage" id="viewProject">
+      <section class="project-bar">
+        <div class="project-title-wrap">
+          <h1 id="activeProjectTitle">--</h1>
+          <span class="project-path" id="activeProjectPath">strategies/--/strategy.md</span>
         </div>
-
-        <div class="top-right">
-          <span id="taskPill" class="task-pill">
-            <span class="dot"></span>
-            <span id="taskPillText">一筛完成 · 二筛完成</span>
-          </span>
-          <span id="strategyBadge" class="strategy-pill">短线打板 · 涨停缩量收窄 v1.0</span>
-          <span id="modeBadge" class="mode-pill mode-replay">回放 · 09:42:00</span>
-          <span id="dataTimeText" class="data-time">更新 --:--:--</span>
-          <button type="button" id="btnToggleEvidence" class="btn btn-subtle evidence-toggle-btn" aria-expanded="false">
-            <svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-            <span>计划与提醒</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- 视图 1：交易日主工作台 -->
-      <section id="view-workbench" class="view-pane active">
-        <div class="workbench-grid">
-          <!-- 中央图表与依据区 -->
-          <div class="chart-column">
-            <div class="stock-head">
-              <div class="stock-head-main">
-                <div class="stock-id-row">
-                  <h2 id="activeStockName" class="stock-name">请选择标的</h2>
-                  <span id="activeStockCode" class="stock-code">------</span>
-                  <span id="activeStockSector" class="stock-sector"></span>
-                  <span id="activeStockHitBadge" class="hit-badge hidden">命中重点</span>
-                </div>
-                <div class="stock-quote-row">
-                  <span id="activeStockPrice" class="stock-price">--</span>
-                  <span id="activeStockPct" class="stock-pct">--</span>
-                  <span id="activeStockTime" class="stock-time">资料时间：--</span>
-                </div>
-              </div>
-              <div class="chart-controls">
-                <div class="seg-group" role="group" aria-label="图表周期">
-                  <button type="button" class="seg-item active" data-period="daily">日线</button>
-                  <button type="button" class="seg-item" data-period="intraday">早盘分时</button>
-                </div>
-                <button type="button" id="btnResetZoom" class="btn btn-subtle btn-sm" title="重置缩放">重置</button>
-              </div>
-            </div>
-
-            <!-- 浅底弱网格图表画布 -->
-            <div class="chart-stage" id="chartStage">
-              <canvas id="mainChartCanvas"></canvas>
-              <div id="chartEmptyState" class="chart-empty hidden">
-                <p id="chartEmptyTitle" class="chart-empty-title">未获取完整行情数据</p>
-                <p id="chartEmptySub" class="chart-empty-sub">按策略规则标记为未验证，不猜测、不用 0 替代。</p>
-              </div>
-              <div id="chartTooltip" class="chart-tooltip hidden"></div>
-            </div>
-
-            <!-- 图表下方：为何入选 / 哪条仍需确认 / 持仓原策略复核 -->
-            <div class="evidence-summary">
-              <div class="summary-block">
-                <div class="summary-label">为何入选</div>
-                <p id="whyIncludedText" class="summary-text">--</p>
-              </div>
-              <div class="summary-block">
-                <div class="summary-label">仍需确认</div>
-                <ul id="stillConfirmList" class="confirm-list"></ul>
-              </div>
-              <div id="positionReviewBox" class="position-review hidden">
-                <div class="summary-label">已有持仓 · 原策略复核</div>
-                <p id="positionReviewText" class="summary-text"></p>
-              </div>
-              <div class="source-footnote">
-                <span id="stage1SourceNote">一筛来源：同花顺问财自然语言选股</span>
-                <span class="sep">·</span>
-                <span id="activeStockRuleNote">只读观察，不含交易操作</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 右侧证据栏（300-320px；<1150px 收成可展开抽屉） -->
-          <aside id="evidenceRail" class="evidence-rail" aria-label="预演计划与盘中提醒">
-            <div class="rail-drawer-head">
-              <strong>计划与提醒</strong>
-              <button type="button" id="btnCloseEvidence" class="icon-btn" aria-label="关闭抽屉">
-                <svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-              </button>
-            </div>
-
-            <div class="rail-section">
-              <div class="rail-head">
-                <h3>预演计划</h3>
-                <span id="planScopeHint" class="rail-meta">情景分支 · 不预测走势</span>
-              </div>
-              <div id="rehearsalList" class="rehearsal-list"></div>
-              <div id="removedNotice" class="removed-notice hidden"></div>
-            </div>
-
-            <div class="rail-divider"></div>
-
-            <div class="rail-section rail-alerts-section">
-              <div class="rail-head">
-                <h3>盘中提醒</h3>
-                <span id="suppressedBadge" class="rail-meta">已去重</span>
-              </div>
-              <div id="alertTimeline" class="alert-timeline"></div>
-            </div>
-          </aside>
-        </div>
+        <div class="preset-strip" id="presetStrip"></div>
       </section>
 
-      <!-- 视图 2：策略回放（A/B 版本对比 + 单规则推演 + 切换复查） -->
-      <section id="view-replay" class="view-pane">
-        <div class="replay-header">
-          <div class="replay-meta-group">
-            <div class="field-inline">
-              <label for="replayDateInput">共同日期</label>
-              <input id="replayDateInput" type="text" value="2026-12-18" readonly />
+      <div class="workspace-grid">
+        <section class="chart-card">
+          <div class="chart-head">
+            <div class="stock-meta">
+              <span class="stock-name" id="chartStockName">--</span>
+              <span class="stock-code" id="chartStockCode">------</span>
+              <span class="stock-price" id="chartStockPrice">--</span>
+              <span class="stock-pct" id="chartStockPct">--</span>
             </div>
-            <div class="field-inline">
-              <label for="replayTimeSelect">回放时点</label>
-              <select id="replayTimeSelect">
-                <option value="09:35:00">09:35:00</option>
-                <option value="09:39:00">09:39:00</option>
-                <option value="09:42:00" selected>09:42:00</option>
-              </select>
-            </div>
-            <div class="field-inline">
-              <label for="versionASelect">版本 A</label>
-              <select id="versionASelect">
-                <option value="v1.0" selected>v1.0</option>
-                <option value="v1.1">v1.1</option>
-              </select>
-            </div>
-            <div class="field-inline">
-              <label for="versionBSelect">版本 B</label>
-              <select id="versionBSelect">
-                <option value="v1.1" selected>v1.1</option>
-                <option value="v1.0">v1.0</option>
-              </select>
+            <div class="ma-legend">
+              <span class="ma-tag ma5">MA5</span>
+              <span class="ma-tag ma10">MA10</span>
+              <span class="ma-tag ma20">MA20</span>
+              <span class="ma-tag ma60">MA60</span>
             </div>
           </div>
-          <div class="whatif-bar">
-            <span class="whatif-label">单规则推演</span>
-            <select id="whatifParamSelect" aria-label="推演规则">
-              <option value="max_tight_amplitude_pct:12.0">收窄振幅 <= 12%</option>
-              <option value="max_tight_amplitude_pct:18.0">收窄振幅 <= 18%</option>
-              <option value="min_daily_amount_yi:5.0">日成交额 >= 5 亿</option>
-            </select>
-            <button type="button" id="btnRunWhatif" class="btn btn-subtle btn-sm">运行推演</button>
+          <div class="canvas-wrap">
+            <canvas id="mainChart"></canvas>
           </div>
+          <div class="level-cards" id="levelCards"></div>
+        </section>
+
+        <aside class="ticket-rail">
+          <div class="panel-head">
+            <span>操作预演单</span>
+            <span class="badge-soft">仅预演 · 自动判卷</span>
+          </div>
+          <div class="ticket-list" id="ticketList"></div>
+
+          <div class="panel-head" style="margin-top: 14px;">
+            <span>近期实测样本</span>
+            <span class="badge-soft" id="sampleWindow">--</span>
+          </div>
+          <div class="sample-list" id="sampleList"></div>
+        </aside>
+      </div>
+    </main>
+<main class="stage hidden" id="viewArena">
+      <section class="arena-card">
+        <div class="panel-head">
+          <span>3 核心短线策略横向对比</span>
+          <span class="badge-rec" id="arenaRecBadge">--</span>
         </div>
-
-        <div id="whatifResultBar" class="whatif-result hidden"></div>
-
-        <div class="replay-body">
-          <div class="replay-chart-box">
-            <div class="replay-chart-head">
-              <div>
-                <strong id="replayChartTitle">选择下方标的联动查看当时 K 线与规则差异</strong>
-                <span id="replayChartSub" class="muted-text"></span>
-              </div>
-              <span class="demo-tag">回放 · 非实时</span>
-            </div>
-            <div class="chart-stage chart-stage-sm">
-              <canvas id="replayChartCanvas"></canvas>
-            </div>
-          </div>
-
-          <div class="compare-columns">
-            <div class="compare-col">
-              <div class="compare-col-head"><span>仅 A 命中</span><span id="onlyACount" class="muted-num">0</span></div>
-              <div id="onlyAList" class="compare-list"></div>
-            </div>
-            <div class="compare-col">
-              <div class="compare-col-head"><span>仅 B 命中</span><span id="onlyBCount" class="muted-num">0</span></div>
-              <div id="onlyBList" class="compare-list"></div>
-            </div>
-            <div class="compare-col">
-              <div class="compare-col-head"><span>都命中 / 提醒与分歧</span><span id="bothCount" class="muted-num">0</span></div>
-              <div id="bothList" class="compare-list"></div>
-            </div>
-          </div>
-
-          <div class="replay-bottom-grid">
-            <div class="plain-panel">
-              <h3>不可验证项与规则差异</h3>
-              <div id="ruleDiffsList" class="kv-list"></div>
-              <div id="unverifiableList" class="unverifiable-list"></div>
-            </div>
-            <div class="plain-panel">
-              <h3>策略切换复查（人工决定）</h3>
-              <p id="switchWindowNote" class="muted-text"></p>
-              <ul id="switchEvidenceList" class="confirm-list"></ul>
-            </div>
-          </div>
-        </div>
+        <table class="cmp-table" id="coreCmpTable">
+          <thead>
+            <tr>
+              <th>策略工程</th>
+              <th>当前档位</th>
+              <th>信号数</th>
+              <th>T+1 冲高均值</th>
+              <th>T+1 ≥1% 概率</th>
+              <th>T+3 胜率</th>
+              <th>T+3 均收益</th>
+              <th>盈亏比</th>
+              <th>止损触发率</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </section>
 
-      <!-- 视图 3：盈亏日志（只展示收益、盈亏比、日期区间 + 上传截图 + 自然语言操作日志） -->
-      <section id="view-pnl" class="view-pane">
-        <div class="pnl-header">
-          <div class="pnl-metrics">
-            <div class="pnl-stat">
-              <span class="pnl-stat-label">收益</span>
-              <strong id="pnlReturnVal" class="pnl-stat-value">--</strong>
-            </div>
-            <div class="pnl-stat-sep"></div>
-            <div class="pnl-stat">
-              <span class="pnl-stat-label">盈亏比</span>
-              <strong id="pnlRatioVal" class="pnl-stat-value">--</strong>
-            </div>
-            <div class="pnl-stat-sep"></div>
-            <div class="pnl-stat">
-              <span class="pnl-stat-label">统计区间</span>
-              <span id="pnlPeriodVal" class="pnl-stat-period">--</span>
-            </div>
-          </div>
-          <div class="pnl-actions">
-            <button type="button" id="btnOpenLogModal" class="btn btn-subtle">记一条日志</button>
-            <button type="button" id="btnOpenPnlModal" class="btn btn-primary">
-              <svg class="ui-icon" viewBox="0 0 24 24"><path d="M12 16V5"/><path d="m7 9.5 5-5 5 5"/><path d="M5 19h14"/></svg>
-              <span>上传截图</span>
-            </button>
-          </div>
+      <section class="arena-card">
+        <div class="panel-head">
+          <span id="presetArenaTitle">当前策略工程 · 3 档预设微调对比</span>
+          <span class="badge-rec" id="presetAdviceBadge">--</span>
         </div>
-
-        <div class="pnl-body">
-          <div class="pnl-history-strip">
-            <div class="section-subhead">
-              <h3>已录入截图与区间记录</h3>
-              <span class="muted-text">缺项留空不推算，点击可纠正数值</span>
-            </div>
-            <div id="pnlRecordsList" class="pnl-records-list"></div>
-          </div>
-
-          <div class="log-section">
-            <div class="section-subhead">
-              <h3>操作与复盘日志</h3>
-              <span class="muted-text">自然语言按时间记录：看了什么、为什么动作或没动作、事后复盘</span>
-            </div>
-            <div id="operationLogList" class="operation-log-list"></div>
-          </div>
-        </div>
+        <div class="preset-cards" id="presetArenaCards"></div>
       </section>
     </main>
   </div>
-
-  <!-- 弹层：一筛原候选 / 已排除 / 未验证 追溯检查 -->
-  <dialog id="auditDialog" class="clean-dialog">
-    <div class="dialog-head">
-      <strong>一筛与二筛追溯清单</strong>
-      <button type="button" class="icon-btn" data-close="auditDialog" aria-label="关闭">
-        <svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <p id="auditQueryText" class="dialog-sub"></p>
-    <div id="auditDialogBody" class="audit-body"></div>
-  </dialog>
-
-  <!-- 弹层：上传盈亏截图（仅录收益、盈亏比、日期区间，缺项可留空） -->
-  <dialog id="pnlDialog" class="clean-dialog">
-    <div class="dialog-head">
-      <strong id="pnlDialogTitle">上传盈亏截图</strong>
-      <button type="button" class="icon-btn" data-close="pnlDialog" aria-label="关闭">
-        <svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <p class="dialog-sub">只记录截图中明确可见的「收益」「盈亏比」和「日期区间」；截图里没有的项请留空，不推算。</p>
-    <form id="pnlForm" class="clean-form">
-      <input type="hidden" id="pnlEditId" value="" />
-      <label class="form-field">
-        <span>截图文件（可选）</span>
-        <input id="pnlFileInput" type="file" accept="image/*" />
-      </label>
-      <div class="form-row-2">
-        <label class="form-field">
-          <span>收益（如 +4.82%，缺项留空）</span>
-          <input id="pnlReturnInput" type="text" placeholder="留空表示未读取" />
-        </label>
-        <label class="form-field">
-          <span>盈亏比（如 2.15，缺项留空）</span>
-          <input id="pnlRatioInput" type="text" placeholder="留空表示未读取" />
-        </label>
-      </div>
-      <label class="form-field">
-        <span>日期或统计区间</span>
-        <input id="pnlPeriodInput" type="text" placeholder="例如 2026-12-14 ~ 2026-12-18" />
-      </label>
-      <label class="form-field">
-        <span>简短备注（可选）</span>
-        <input id="pnlNoteInput" type="text" placeholder="例如：仅计短线打板策略期间" />
-      </label>
-      <div class="dialog-footer">
-        <button type="button" class="btn btn-subtle" data-close="pnlDialog">取消</button>
-        <button type="submit" class="btn btn-primary">保存记录</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 弹层：新增自然语言操作日志 -->
-  <dialog id="logDialog" class="clean-dialog">
-    <div class="dialog-head">
-      <strong>新增操作 / 复盘日志</strong>
-      <button type="button" class="icon-btn" data-close="logDialog" aria-label="关闭">
-        <svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
-    </div>
-    <form id="logForm" class="clean-form">
-      <div class="form-row-2">
-        <label class="form-field">
-          <span>标题（可选）</span>
-          <input id="logTitleInput" type="text" placeholder="例如：早盘观察 / 收盘复盘" />
-        </label>
-        <label class="form-field">
-          <span>相关代码（可选）</span>
-          <input id="logSymbolInput" type="text" placeholder="例如：002261" />
-        </label>
-      </div>
-      <label class="form-field">
-        <span>记录内容（看了什么、为什么动作或没动作、事后复盘）</span>
-        <textarea id="logTextInput" rows="4" required placeholder="用自然语言简短记录即可..."></textarea>
-      </label>
-      <div class="dialog-footer">
-        <button type="button" class="btn btn-subtle" data-close="logDialog">取消</button>
-        <button type="submit" class="btn btn-primary">写入日志</button>
-      </div>
-    </form>
-  </dialog>
-
-  <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="/assets/chart.js"></script>
   <script src="/assets/app.js"></script>

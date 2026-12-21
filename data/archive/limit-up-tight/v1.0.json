@@ -1,0 +1,90 @@
+{
+  "schema": "archo.archive.v1",
+  "strategy_id": "limit-up-tight",
+  "strategy_name": "短线打板 · 涨停缩量收窄",
+  "version": "v1.0",
+  "archived_at": "2026-12-21 06:04:12",
+  "window": "2026-06-29 ~ 2026-12-21",
+  "retention_policy": "compact_signals_only",
+  "summary": {
+    "signal_count": 7,
+    "completed_5d_count": 7,
+    "win_rate_3d_pct": 14.3,
+    "win_rate_5d_pct": 14.3,
+    "avg_ret_5d_pct": -3.01,
+    "profit_loss_ratio": 1.95,
+    "verified_stocks": 17
+  },
+  "signals": [
+    {
+      "symbol": "603019",
+      "name": "中科曙光",
+      "signal_date": "2026-12-08",
+      "entry_price": 82.65,
+      "ret_3d": -0.54,
+      "ret_5d": -1.44,
+      "max_dd_5d": -2.92,
+      "verdict": "涨停后缩量整理7日 · 振幅5.9% · 缩量0.74x"
+    },
+    {
+      "symbol": "000977",
+      "name": "浪潮信息",
+      "signal_date": "2026-12-08",
+      "entry_price": 48.66,
+      "ret_3d": -2.75,
+      "ret_5d": -3.78,
+      "max_dd_5d": -5.4,
+      "verdict": "涨停后缩量整理7日 · 振幅12.0% · 缩量0.74x"
+    },
+    {
+      "symbol": "002045",
+      "name": "国光电器",
+      "signal_date": "2026-12-08",
+      "entry_price": 9.19,
+      "ret_3d": 3.92,
+      "ret_5d": 10.12,
+      "max_dd_5d": -8.27,
+      "verdict": "涨停后缩量整理11日 · 振幅14.5% · 缩量0.50x"
+    },
+    {
+      "symbol": "002156",
+      "name": "通富微电",
+      "signal_date": "2026-12-02",
+      "entry_price": 45.63,
+      "ret_3d": -8.17,
+      "ret_5d": -4.58,
+      "max_dd_5d": -10.41,
+      "verdict": "涨停后缩量整理2日 · 振幅7.1% · 缩量0.72x"
+    },
+    {
+      "symbol": "002045",
+      "name": "国光电器",
+      "signal_date": "2026-11-27",
+      "entry_price": 9.26,
+      "ret_3d": -1.73,
+      "ret_5d": -6.05,
+      "max_dd_5d": -6.05,
+      "verdict": "涨停后缩量整理4日 · 振幅12.8% · 缩量0.67x"
+    },
+    {
+      "symbol": "600584",
+      "name": "长电科技",
+      "signal_date": "2026-11-19",
+      "entry_price": 55.47,
+      "ret_3d": -7.66,
+      "ret_5d": -13.83,
+      "max_dd_5d": -16.24,
+      "verdict": "涨停后缩量整理11日 · 振幅12.1% · 缩量0.72x"
+    },
+    {
+      "symbol": "600584",
+      "name": "长电科技",
+      "signal_date": "2026-11-10",
+      "entry_price": 52.78,
+      "ret_3d": -0.15,
+      "ret_5d": -1.52,
+      "max_dd_5d": -5.57,
+      "verdict": "涨停后缩量整理4日 · 振幅12.2% · 缩量0.75x"
+    }
+  ]
+}

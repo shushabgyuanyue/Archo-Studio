@@ -1,0 +1,35 @@
+id: "ma-bull-breakout"
+name: "经典趋势 · 均线多头放量突破"
+version: "v1.0"
+created_at: "2026-12-21"
+description: "同花顺经典右侧趋势策略：MA5/10/20 多头排列并站稳 MA60 分水岭，放量突破近 20 日箱体上沿，适合主升启动段。"
+market_regime: "趋势主线明确、量能温和放大、板块龙头领涨窗口"
+
+project_meta:
+  schema: "archo.strategy.v2"
+  archive_policy: "compact_signals_only"
+  archive_path: "data/archive/ma-bull-breakout/v1.0.json"
+  cli_backtest: "python engine/archo.py backtest --strategy ma-bull-breakout --version v1.0"
+
+stage1_ths:
+  query: "沪深主板,非ST,站上60日均线,5日均线大于10日均线,10日均线大于20日均线,换手率大于1%,成交额大于2亿"
+  ths_preset_name: "同花顺经典 · 均线多头突破"
+  max_candidates: 60
+
+stage2_rules:
+  ma_bull_required: true
+  above_ma60: true
+  box_lookback_days: 20
+  min_breakout_pct: 0.0
+  min_vol_ratio_ma5: 1.25
+  min_change_pct: 2.0
+  max_change_pct: 9.8
+  min_daily_amount_yi: 2.0
+
+rehearsal_template:
+  - trigger: "放量突破近 20 日箱体上沿且收盘站稳"
+    check: "核对成交额是否 >= 5日均量 1.25 倍，且 MA5/10/20 多头斜率向上"
+    no_action: "冲高回落留长上影跌回箱体内，或缩量假突破则放弃"
+  - trigger: "突破后缩量回踩箱体上沿 / MA10 支撑"
+    check: "核对回踩量能萎缩且不破 MA20 生命线"
+    no_action: "放量跌破 MA20 或 MA60 多空分水岭则直接止损离场"

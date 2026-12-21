@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "archo-studio": {
+      "command": "python3",
+      "args": ["engine/mcp_server.py"],
+      "cwd": "/path/to/Archo-Studio"
+    }
+  }
+}

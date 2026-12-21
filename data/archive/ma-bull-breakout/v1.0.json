@@ -1,0 +1,160 @@
+{
+  "schema": "archo.archive.v1",
+  "strategy_id": "ma-bull-breakout",
+  "strategy_name": "经典趋势 · 均线多头放量突破",
+  "version": "v1.0",
+  "archived_at": "2026-12-21 06:04:15",
+  "window": "2026-06-29 ~ 2026-12-21",
+  "retention_policy": "compact_signals_only",
+  "summary": {
+    "signal_count": 14,
+    "completed_5d_count": 11,
+    "win_rate_3d_pct": 54.5,
+    "win_rate_5d_pct": 54.5,
+    "avg_ret_5d_pct": 7.16,
+    "profit_loss_ratio": 2.03,
+    "verified_stocks": 18
+  },
+  "signals": [
+    {
+      "symbol": "002045",
+      "name": "国光电器",
+      "signal_date": "2026-12-21",
+      "entry_price": 14.81,
+      "ret_3d": null,
+      "ret_5d": null,
+      "max_dd_5d": null,
+      "verdict": "均线多头放量突破20日箱体 · 量比3.09x · 涨幅+10.0%"
+    },
+    {
+      "symbol": "002467",
+      "name": "二六三",
+      "signal_date": "2026-12-18",
+      "entry_price": 7.73,
+      "ret_3d": null,
+      "ret_5d": null,
+      "max_dd_5d": -3.49,
+      "verdict": "均线多头放量突破20日箱体 · 量比1.49x · 涨幅+3.8%"
+    },
+    {
+      "symbol": "002268",
+      "name": "电科网安",
+      "signal_date": "2026-12-18",
+      "entry_price": 27.57,
+      "ret_3d": null,
+      "ret_5d": null,
+      "max_dd_5d": -1.52,
+      "verdict": "均线多头放量突破20日箱体 · 量比1.31x · 涨幅+6.0%"
+    },
+    {
+      "symbol": "600797",
+      "name": "浙大网新",
+      "signal_date": "2026-12-11",
+      "entry_price": 8.13,
+      "ret_3d": 13.9,
+      "ret_5d": 5.66,
+      "max_dd_5d": -7.01,
+      "verdict": "均线多头放量突破20日箱体 · 量比2.16x · 涨幅+10.0%"
+    },
+    {
+      "symbol": "603019",
+      "name": "中科曙光",
+      "signal_date": "2026-12-09",
+      "entry_price": 86.15,
+      "ret_3d": -4.79,
+      "ret_5d": -5.57,
+      "max_dd_5d": -6.86,
+      "verdict": "均线多头放量突破20日箱体 · 量比1.94x · 涨幅+4.2%"
+    },
+    {
+      "symbol": "002467",
+      "name": "二六三",
+      "signal_date": "2026-12-09",
+      "entry_price": 5.07,
+      "ret_3d": 14.2,
+      "ret_5d": 33.53,
+      "max_dd_5d": -2.37,
+      "verdict": "均线多头放量突破20日箱体 · 量比5.03x · 涨幅+10.0%"
+    },
+    {
+      "symbol": "002268",
+      "name": "电科网安",
+      "signal_date": "2026-12-07",
+      "entry_price": 18.6,
+      "ret_3d": 25.81,
+      "ret_5d": 38.33,
+      "max_dd_5d": -4.03,
+      "verdict": "均线多头放量突破20日箱体 · 量比5.73x · 涨幅+10.0%"
+    },
+    {
+      "symbol": "002261",
+      "name": "拓维信息",
+      "signal_date": "2026-12-02",
+      "entry_price": 30.7,
+      "ret_3d": 7.49,
+      "ret_5d": 10.1,
+      "max_dd_5d": -3.71,
+      "verdict": "均线多头放量突破20日箱体 · 量比4.45x · 涨幅+10.0%"
+    },
+    {
+      "symbol": "600584",
+      "name": "长电科技",
+      "signal_date": "2026-12-02",
+      "entry_price": 62.32,
+      "ret_3d": -8.76,
+      "ret_5d": -9.26,
+      "max_dd_5d": -11.02,
+      "verdict": "均线多头放量突破20日箱体 · 量比1.32x · 涨幅+4.7%"
+    },
+    {
+      "symbol": "600410",
+      "name": "华胜天成",
+      "signal_date": "2026-12-01",
+      "entry_price": 23.8,
+      "ret_3d": 15.55,
+      "ret_5d": 25.08,
+      "max_dd_5d": 0.25,
+      "verdict": "均线多头放量突破20日箱体 · 量比1.72x · 涨幅+3.5%"
+    },
+    {
+      "symbol": "002261",
+      "name": "拓维信息",
+      "signal_date": "2026-11-18",
+      "entry_price": 24.6,
+      "ret_3d": -18.66,
+      "ret_5d": -22.56,
+      "max_dd_5d": -24.47,
+      "verdict": "均线多头放量突破20日箱体 · 量比2.41x · 涨幅+7.1%"
+    },
+    {
+      "symbol": "600410",
+      "name": "华胜天成",
+      "signal_date": "2026-11-13",
+      "entry_price": 14.3,
+      "ret_3d": 17.62,
+      "ret_5d": 21.12,
+      "max_dd_5d": -2.8,
+      "verdict": "均线多头放量突破20日箱体 · 量比2.01x · 涨幅+10.0%"
+    },
+    {
+      "symbol": "002045",
+      "name": "国光电器",
+      "signal_date": "2026-11-10",
+      "entry_price": 11.41,
+      "ret_3d": -10.52,
+      "ret_5d": -8.5,
+      "max_dd_5d": -13.06,
+      "verdict": "均线多头放量突破20日箱体 · 量比1.45x · 涨幅+10.0%"
+    },
+    {
+      "symbol": "002467",
+      "name": "二六三",
+      "signal_date": "2026-10-08",
+      "entry_price": 5.15,
+      "ret_3d": -0.39,
+      "ret_5d": -9.13,
+      "max_dd_5d": -9.51,
+      "verdict": "均线多头放量突破20日箱体 · 量比1.30x · 涨幅+5.5%"
+    }
+  ]
+}
