@@ -316,7 +316,7 @@
                 <button type="button" id="btnLabExp" class="review-track-btn" data-labtab="exp">策略回溯实验 <span id="btTotalPill" class="lab-count-inline">0</span></button>
               </div>
             </div>
-            <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm">一键策略回溯对比</button>
+            <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm hidden">一键策略回溯对比</button>
           </div>
 
           <!-- Tab 1：策略管理与 Agent 推荐（覆盖盘前标的 + 盘中作战全链路） -->
@@ -325,11 +325,10 @@
               <div class="sim-rec-left">
                 <span id="labRecBadge" class="macro-badge">Agent 研判</span>
                 <div class="sim-rec-copy">
-                  <span id="labRecText" class="pnl-advice-text">正在同步盘后回溯与多策略研判结论...</span>
-                  <span id="labRecSub" class="muted-text">盘后模拟回溯与盘前/盘中规则均以此处「当前生效」策略为唯一来源</span>
+                  <span id="labRecText" class="pnl-advice-text">正在同步盘后模拟回溯与多策略研判结论...</span>
+                  <span id="labRecSub" class="muted-text">盘前标的、盘中作战与盘后模拟回溯均统一读取此处「当前生效」策略</span>
                 </div>
               </div>
-              <button type="button" id="btnLabJumpExp" class="btn btn-subtle btn-sm">查看回溯实验</button>
             </div>
             <div id="labStrategyList" class="ssc-list lab-strat-scroll"></div>
           </div>
@@ -395,26 +394,15 @@
             <div id="reviewDatePickerWrap" class="review-date-pills"></div>
           </div>
 
-          <!-- 链路 A：模拟盘 · 自动化收盘回溯复盘（无需上传收益截图，独立按日期判卷 + 策略切换推荐） -->
+          <!-- 链路 A：模拟盘 · 自动化收盘回溯复盘（无需上传收益截图，专注单日判卷；需换策略时轻量跳转策略研判空间） -->
           <div id="pnlTrackSim" class="review-track-pane">
-            <!-- 当下策略切换推荐条 -->
-            <div id="simStratRecBanner" class="pnl-advice-banner sim-rec-banner">
-              <div class="sim-rec-left">
-                <span id="simRecBadge" class="macro-badge">策略建议</span>
-                <div class="sim-rec-copy">
-                  <span id="simRecText" class="pnl-advice-text">正在评估当日模拟盘表现与策略适配度...</span>
-                  <span id="simRecPulse" class="muted-text"></span>
-                </div>
-              </div>
-              <button type="button" id="btnOpenStratSwitchFromReview" class="btn btn-subtle btn-sm hidden">进入策略研判</button>
-            </div>
-
             <div id="dailyReviewSection" class="review-audit-section">
               <div class="review-sec-head">
                 <div class="review-sec-title-row">
                   <strong>模拟盘收盘判卷</strong>
                   <span id="reviewDateMeta" class="muted-text">--</span>
                 </div>
+                <button type="button" id="btnOpenStratSwitchFromReview" class="review-lab-link hidden"></button>
               </div>
 
               <div id="auditCardsGrid" class="audit-cards-grid">

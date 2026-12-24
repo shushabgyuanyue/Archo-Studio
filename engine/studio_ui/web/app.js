@@ -864,16 +864,18 @@
         });
       }
 
-      // 顶部：当下可尝试切换的策略推荐条
+      // 轻量策略研判跳转提示（不在盘后回溯重复展开长段策略推荐，只在建议切换时给一行直达入口）
       const rec = rv.strategy_recommendation || {};
       const isSwitch = rec.action === "switch";
-      $("simRecBadge").textContent = isSwitch ? "建议尝试切换" : "维持当前策略";
-      $("simRecText").textContent = isSwitch
-        ? `推荐尝试「${rec.strategy_name || rec.strategy_id} ${rec.version || ""}」：${rec.reason || ""}`
-        : rec.reason || "当前策略与盘面匹配度良好，可继续沿用。";
-      $("simRecPulse").textContent = rec.market_pulse_note || "";
       const swBtn = $("btnOpenStratSwitchFromReview");
-      if (swBtn) swBtn.classList.toggle("hidden", !isSwitch);
+      if (swBtn) {
+        if (isSwitch) {
+          swBtn.textContent = `建议研判切换「${rec.strategy_name || rec.strategy_id}」→`;
+          swBtn.classList.remove("hidden");
+        } else {
+          swBtn.classList.add("hidden");
+        }
+      }
 
       const badgeCls = (g) =>
         g && (g.includes("有效") || g.includes("抗跌")) ? "ac-badge ok" : g && (g.includes("偏弱") || g.includes("警告")) ? "ac-badge warn" : "ac-badge";
@@ -1640,6 +1642,7 @@
       $("btnLabExp").classList.toggle("active", !isManage);
       $("labTabManage").classList.toggle("hidden", !isManage);
       $("labTabExp").classList.toggle("hidden", isManage);
+      $("btnRunCompareAll").classList.toggle("hidden", isManage);
     }
 
     async function loadBacktestDocsInLab() {
@@ -1717,9 +1720,15 @@
         }
 
         const renderLabCards = (curActiveId) => {
-          listContainer.innerHTML = list
+          const recId = rec && rec.action === "switch" ? rec.strategy_id : null;
+          const ordered = [...list].sort((a, b) => {
+            const rankOf = (s) => (s.id === curActiveId ? 0 : s.id === recId ? 1 : 2);
+            return rankOf(a) - rankOf(b);
+          });
+          listContainer.innerHTML = ordered
             .map((s) => {
               const isActive = s.id === curActiveId;
+              const isRec = s.id === recId && !isActive;
               const rawLastV = s.latest_version || (s.versions && s.versions[s.versions.length - 1]) || "v1.0";
               const ver = typeof rawLastV === "object" ? (rawLastV.version || "v1.0") : String(rawLastV);
               const ir = s.intraday_rules || {};
@@ -1733,7 +1742,7 @@
                     <div class="ssc-head">
                       <strong>${s.name || s.id}</strong>
                       <span class="strat-tag">${s.id} · ${ver}</span>
-                      ${isActive ? '<span class="ssc-active-pill">当前生效</span>' : '<span class="ssc-standby-pill">待切换</span>'}
+                      ${isActive ? '<span class="ssc-active-pill">当前生效</span>' : isRec ? '<span class="ssc-rec-pill">Agent 推荐</span>' : '<span class="ssc-standby-pill">待切换</span>'}
                       ${s.market_regime ? `<span class="muted-text" style="font-size:12px;">适用：${s.market_regime}</span>` : ""}
                     </div>
                     <div class="lab-dual-rules">
@@ -1867,7 +1876,6 @@
     $("strategyBadge").addEventListener("click", () => loadStrategyLab("manage"));
     $("btnLabManage").addEventListener("click", () => switchLabTab("manage"));
     $("btnLabExp").addEventListener("click", () => switchLabTab("exp"));
-    $("btnLabJumpExp").addEventListener("click", () => switchLabTab("exp"));
     $("btnBackFromLab").addEventListener("click", () => {
       const target = state.prevView && state.prevView !== "view-strategy-lab" ? state.prevView : "view-triage";
       const nav = document.querySelector(`.side-nav-btn[data-view="${target}"]`);
