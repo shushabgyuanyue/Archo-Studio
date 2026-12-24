@@ -1487,7 +1487,7 @@
         $("sourceBadge").classList.toggle("hidden", isPnl || !state.run || !state.run.is_demo);
         $("strategyBadge").classList.remove("hidden");
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
-        $("pageTitle").textContent = isTr ? "实操工作台" : isWb ? "标的观察" : "盈亏复盘";
+        $("pageTitle").textContent = isTr ? "盘中作战" : isWb ? "盘前标的" : "盘后回溯";
         syncUrlState();
         closeDrawers();
         if (isPnl) loadPnlReadonly();
