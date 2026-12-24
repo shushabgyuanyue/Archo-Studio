@@ -287,50 +287,87 @@
         </div>
       </section>
 
-      <!-- 独立整页：策略研判空间（无割裂 Tab：市场定性 × Agent 推荐 → 私有指标交叉验证 → 策略评估与全链路切换） -->
+      <!-- 独立整页：策略研判空间（L1 核心聚合一览 → 点击进入 3 个独立详情子模块） -->
       <section id="view-strategy-lab" class="view-pane">
         <div class="drill-wrap lab-unified-wrap">
           <div class="drill-header">
             <div class="drill-header-left">
               <button type="button" id="btnBackFromLab" class="btn btn-subtle btn-sm drill-back-btn">← 返回</button>
               <div class="lab-head-title">
-                <strong>策略研判空间</strong>
-                <span class="muted-text">私有市场指标交叉验证 → Agent 推荐与回测评估</span>
+                <strong id="labMainTitle">策略研判空间</strong>
+                <span id="labMainSub" class="muted-text">私有指标 + 策略回溯 → 市场定性与策略推荐</span>
               </div>
             </div>
             <div class="lab-head-actions">
-              <button type="button" id="btnOpenBacktestArchive" class="btn btn-subtle btn-sm">历史实验归档 <span id="btTotalPill" class="lab-count-inline">0</span></button>
-              <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm">一键策略回溯对比</button>
+              <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm hidden">一键策略回溯对比</button>
             </div>
           </div>
 
-          <div class="lab-unified-scroll">
-            <!-- 1. 顶部一眼看市场 × Agent 策略研判（双栏合一，因果直连） -->
-            <div class="lab-hero-grid">
-              <div id="labMarketHero" class="lab-market-hero">
-                <div class="lmh-top">
-                  <div class="lmh-left">
-                    <div id="labRegimeIcon" class="lmh-icon" aria-hidden="true"></div>
-                    <div class="lmh-copy">
-                      <strong id="labRegimeLabel">--</strong>
-                      <span id="labRegimeDate" class="muted-text">--</span>
-                    </div>
-                  </div>
-                  <div id="labMarketKpis" class="lmh-kpis"></div>
+          <!-- L1 总览画布（一屏零滚动：顶部大决策卡 + 下方 3 张可点击聚合卡片） -->
+          <div id="labOverviewView" class="lab-overview-pane">
+            <!-- 核心主视觉：市场定性 ──▶ 策略推荐（最突出，2 秒看懂） -->
+            <div class="lab-decision-hero">
+              <div class="ldh-market">
+                <div id="labRegimeIcon" class="lmh-icon" aria-hidden="true"></div>
+                <div class="ldh-market-copy">
+                  <span class="ldh-eyebrow">当前市场定性</span>
+                  <strong id="labRegimeLabel" class="ldh-big-title">--</strong>
+                  <span id="labRegimeDate" class="muted-text">--</span>
                 </div>
-                <p id="labRegimeDesc" class="lmh-desc">--</p>
               </div>
-
-              <div id="labAgentRecBanner" class="lab-rec-hero">
-                <div class="lrh-head">
+              <div class="ldh-arrow" aria-hidden="true">→</div>
+              <div class="ldh-rec">
+                <div class="ldh-rec-top">
                   <span id="labRecBadge" class="macro-badge">Agent 研判</span>
-                  <span id="labRecSub" class="muted-text">基于私有指标与模拟盘回溯</span>
+                  <span id="labRecSub" class="muted-text">--</span>
                 </div>
-                <p id="labRecText" class="lrh-text">正在同步盘后模拟回溯与多策略研判结论...</p>
+                <strong id="labRecTarget" class="ldh-big-title">--</strong>
+                <p id="labRecText" class="ldh-rec-desc">正在同步私有指标与策略回溯结论...</p>
+              </div>
+              <div class="ldh-cta">
+                <button type="button" id="btnLabQuickSwitch" class="btn btn-primary hidden">采纳推荐策略</button>
               </div>
             </div>
 
-            <!-- 2. 私有指标交叉验证（初筛热点板块热力图 + 二筛排除原因环图，点击穿透看明细） -->
+            <!-- 下方三张可点击聚合入口卡（点进子模块看详情，未来指标/策略增减互不干扰） -->
+            <div class="lab-hub-grid">
+              <button type="button" id="cardOpenSubMarket" class="lab-hub-card">
+                <div class="lhc-head">
+                  <span class="lhc-step">01 · 私有市场指标</span>
+                  <span class="lhc-arrow">详情 →</span>
+                </div>
+                <div id="hubMarketKpis" class="lhc-kpi-grid"></div>
+                <p id="hubMarketFoot" class="lhc-foot">点击查看热点板块热力图与二筛排除环图</p>
+              </button>
+
+              <button type="button" id="cardOpenSubBacktest" class="lab-hub-card">
+                <div class="lhc-head">
+                  <span class="lhc-step">02 · 多策略回溯评估</span>
+                  <span class="lhc-arrow">详情 →</span>
+                </div>
+                <div id="hubBacktestBody" class="lhc-bt-body">
+                  <div class="muted-text">正在读取横向回测实绩...</div>
+                </div>
+                <p id="hubBacktestFoot" class="lhc-foot">点击查看完整回测对比表与历史实验报告</p>
+              </button>
+
+              <button type="button" id="cardOpenSubStrategies" class="lab-hub-card">
+                <div class="lhc-head">
+                  <span class="lhc-step">03 · 策略库与剧本</span>
+                  <span class="lhc-arrow">管理 →</span>
+                </div>
+                <div id="hubStratMiniList" class="lhc-mini-list"></div>
+                <p class="lhc-foot">点击查看盘前标的 + 盘中作战规则与切换策略</p>
+              </button>
+            </div>
+          </div>
+
+          <!-- 子模块 01：私有市场指标详情（大盘脉搏结论 + 热点板块热力图 + 二筛排除环图） -->
+          <div id="labSubMarket" class="lab-sub-pane hidden">
+            <div class="lab-sub-summary">
+              <p id="labRegimeDesc" class="lmh-desc" style="font-size:13.5px;color:var(--ink-primary);font-weight:500;">--</p>
+              <div id="labMarketKpis" class="lmh-kpis"></div>
+            </div>
             <div id="topInsightsBar" class="top-insights-bar lab-insights-bar">
               <section id="sectorBox" class="callout-donut-panel hidden">
                 <div class="callout-panel-head">
@@ -348,15 +385,33 @@
                 <div id="bdDonutWrap" class="callout-svg-wrap"></div>
               </section>
             </div>
+          </div>
 
-            <!-- 3. 策略评估与全链路切换矩阵（回测实绩 + 盘前标的 + 盘中作战合一呈现） -->
-            <div class="lab-eval-section">
-              <div class="lab-eval-head">
-                <strong>策略评估与全链路剧本</strong>
-                <span id="labEvalDateMeta" class="muted-text">每套策略均覆盖盘前标的与盘中作战，切换后全站同步生效</span>
+          <!-- 子模块 02：多策略回溯评估详情（历史实验目录 + 完整报告阅读器） -->
+          <div id="labSubBacktest" class="bt-page-grid hidden">
+            <div class="triage-col-card">
+              <div class="triage-col-head">
+                <strong>实验报告</strong>
+                <span id="btTotalPill" class="muted-text">0 份</span>
               </div>
-              <div id="labStrategyList" class="ssc-list"></div>
+              <div id="btReportList" class="triage-col-body"></div>
             </div>
+            <div class="triage-col-card bt-reader-card">
+              <div id="btReaderMeta" class="triage-col-head">
+                <strong id="btReaderTitle">请选择一份回溯实验报告</strong>
+                <span id="btReaderFile" class="muted-text"></span>
+              </div>
+              <div id="btReaderBody" class="bt-reader-body"></div>
+            </div>
+          </div>
+
+          <!-- 子模块 03：策略库与全链路剧本详情（含盘前标的 + 盘中作战规则 + Skill + 切换） -->
+          <div id="labSubStrategies" class="lab-sub-pane hidden">
+            <div class="lab-eval-head">
+              <strong>全部策略全链路剧本</strong>
+              <span id="labEvalDateMeta" class="muted-text">每套策略均覆盖盘前标的与盘中作战，切换后全站同步生效</span>
+            </div>
+            <div id="labStrategyList" class="ssc-list lab-strat-scroll"></div>
           </div>
         </div>
       </section>
