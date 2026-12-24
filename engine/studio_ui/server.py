@@ -166,6 +166,7 @@ class ArchoHandler(BaseHTTPRequestHandler):
                         "market_regime": cfg.get("market_regime") or "",
                         "stage1_ths": cfg.get("stage1_ths") or {},
                         "stage2_rules": cfg.get("stage2_rules") or {},
+                        "intraday_rules": cfg.get("intraday_rules") or {},
                         "skill_md": skill_md,
                     },
                 })

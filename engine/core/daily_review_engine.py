@@ -361,8 +361,13 @@ def build_daily_review_readonly(
         )
 
     # --- 基于当日盘面脉搏 + 模拟盘判卷，给出「当下可尝试切换的策略」建议 ---
-    cur_strat_id = ((prev_run or {}).get("strategy") or {}).get("id") or "limit-up-tight"
     all_strats_map = {s["id"]: s for s in list_strategies()}
+    run_strat = (prev_run or {}).get("strategy") or {}
+    cur_strat_id = run_strat.get("id") or "limit-up-tight"
+    cur_strat_meta = all_strats_map.get(cur_strat_id) or {}
+    cur_strat_name = cur_strat_meta.get("name") or run_strat.get("name") or cur_strat_id
+    cur_strat_ver = run_strat.get("version") or cur_strat_meta.get("latest_version") or ""
+    cur_intraday_rules = cur_strat_meta.get("intraday_rules") or {}
     pulse = compute_market_pulse_readonly(target_dt, data_dir=data_dir)
     prem = pulse.get("next_day_avg_pct") if pulse.get("ok") else None
     blast = pulse.get("blown_rate_pct") if pulse.get("ok") else None
@@ -426,9 +431,10 @@ def build_daily_review_readonly(
         "prev_date": prev_dt,
         "available_dates": dates[:10],
         "strategy": {
-            "id": ((prev_run or {}).get("strategy") or {}).get("id") or "未记录",
-            "name": ((prev_run or {}).get("strategy") or {}).get("name") or "未记录",
-            "version": ((prev_run or {}).get("strategy") or {}).get("version") or "",
+            "id": cur_strat_id,
+            "name": cur_strat_name,
+            "version": cur_strat_ver,
+            "intraday_rules": cur_intraday_rules,
             "run_id": (prev_run or {}).get("run_id"),
         },
         "paper_trading": {

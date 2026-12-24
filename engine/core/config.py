@@ -95,12 +95,16 @@ def list_strategies(cfg: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]
                 "file": str(yf),
             })
         if versions:
-            first = yaml.safe_load(Path(versions[0]["file"]).read_text(encoding="utf-8")) or {}
+            latest = yaml.safe_load(Path(versions[-1]["file"]).read_text(encoding="utf-8")) or {}
             skill_md = folder / "SKILL.md"
             result.append({
                 "id": folder.name,
-                "name": first.get("name", folder.name),
-                "market_regime": first.get("market_regime", ""),
+                "name": latest.get("name", folder.name),
+                "latest_version": versions[-1]["version"],
+                "description": latest.get("description", ""),
+                "market_regime": latest.get("market_regime", ""),
+                "stage2_rules": latest.get("stage2_rules") or {},
+                "intraday_rules": latest.get("intraday_rules") or {},
                 "has_skill_md": skill_md.exists(),
                 "versions": versions,
             })

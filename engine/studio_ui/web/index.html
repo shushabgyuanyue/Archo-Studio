@@ -99,8 +99,7 @@
         </div>
 
         <div class="top-right">
-          <button type="button" id="strategyBadge" class="strategy-pill strategy-btn" title="查看当前策略规则配置">未加载运行</button>
-          <button type="button" id="btnBacktestDocs" class="strategy-pill strategy-btn" title="查看历史回测记录与结论">回测记录</button>
+          <button type="button" id="strategyBadge" class="strategy-pill strategy-btn" title="进入策略研判空间（策略管理与回溯实验）">涨停缩量接力 ▾</button>
           <button type="button" id="btnSkillLibrary" class="strategy-pill strategy-btn" title="查看 Archo Studio 全部 Skill 标准文档">Skill 库</button>
           <span id="runStatusPill" class="status-pill hidden">--</span>
           <button type="button" id="btnToggleEvidence" class="btn btn-subtle btn-sm evidence-toggle-btn" aria-expanded="false">
@@ -306,31 +305,46 @@
         </div>
       </section>
 
-      <!-- 独立视图：历史回测记录中心（支持多策略多期回测报告 1/2/3 列表 + 右侧详细报告与数据） -->
-      <section id="view-backtests" class="view-pane">
+      <!-- 独立整页：策略研判空间（策略管理与全链路剧本 + 策略回溯实验） -->
+      <section id="view-strategy-lab" class="view-pane">
         <div class="drill-wrap">
           <div class="drill-header">
             <div class="drill-header-left">
-              <button type="button" id="btnBackFromBacktests" class="btn btn-subtle btn-sm drill-back-btn">← 返回</button>
-              <div class="drill-title-group">
-                <div class="drill-title-row">
-                  <h2>回测记录</h2>
-                  <span id="btTotalPill" class="drill-count-pill">0 份</span>
-                </div>
+              <button type="button" id="btnBackFromLab" class="btn btn-subtle btn-sm drill-back-btn">← 返回</button>
+              <div class="review-track-seg" role="tablist" aria-label="策略研判空间切换">
+                <button type="button" id="btnLabManage" class="review-track-btn active" data-labtab="manage">策略管理与推荐</button>
+                <button type="button" id="btnLabExp" class="review-track-btn" data-labtab="exp">策略回溯实验 <span id="btTotalPill" class="lab-count-inline">0</span></button>
               </div>
             </div>
             <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm">一键策略回溯对比</button>
           </div>
-          <div class="bt-page-grid">
+
+          <!-- Tab 1：策略管理与 Agent 推荐（覆盖盘前标的 + 盘中作战全链路） -->
+          <div id="labTabManage" class="lab-tab-pane">
+            <div id="labAgentRecBanner" class="pnl-advice-banner sim-rec-banner">
+              <div class="sim-rec-left">
+                <span id="labRecBadge" class="macro-badge">Agent 研判</span>
+                <div class="sim-rec-copy">
+                  <span id="labRecText" class="pnl-advice-text">正在同步盘后回溯与多策略研判结论...</span>
+                  <span id="labRecSub" class="muted-text">盘后模拟回溯与盘前/盘中规则均以此处「当前生效」策略为唯一来源</span>
+                </div>
+              </div>
+              <button type="button" id="btnLabJumpExp" class="btn btn-subtle btn-sm">查看回溯实验</button>
+            </div>
+            <div id="labStrategyList" class="ssc-list lab-strat-scroll"></div>
+          </div>
+
+          <!-- Tab 2：策略回溯实验（多策略横向回溯对比与历史实验报告） -->
+          <div id="labTabExp" class="bt-page-grid hidden">
             <div class="triage-col-card">
               <div class="triage-col-head">
-                <strong>回测目录</strong>
+                <strong>实验报告</strong>
               </div>
               <div id="btReportList" class="triage-col-body"></div>
             </div>
             <div class="triage-col-card bt-reader-card">
               <div id="btReaderMeta" class="triage-col-head">
-                <strong id="btReaderTitle">请选择一份回测报告</strong>
+                <strong id="btReaderTitle">请选择一份回溯实验报告</strong>
                 <span id="btReaderFile" class="muted-text"></span>
               </div>
               <div id="btReaderBody" class="bt-reader-body"></div>
@@ -392,7 +406,7 @@
                   <span id="simRecPulse" class="muted-text"></span>
                 </div>
               </div>
-              <button type="button" id="btnOpenStratSwitchFromReview" class="btn btn-subtle btn-sm hidden">去切换策略</button>
+              <button type="button" id="btnOpenStratSwitchFromReview" class="btn btn-subtle btn-sm hidden">进入策略研判</button>
             </div>
 
             <div id="dailyReviewSection" class="review-audit-section">

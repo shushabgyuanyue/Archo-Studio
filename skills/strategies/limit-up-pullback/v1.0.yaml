@@ -1,5 +1,5 @@
 id: "limit-up-pullback"
-name: "短线备选 · 首板分歧反包"
+name: "首板分歧反包"
 version: "v1.0"
 created_at: "2026-12-12"
 description: "首板后次日分歧洗盘未破板底，第三日弱转强反包触发复看。与涨停缩量收窄独立运行，不混分。"
@@ -23,9 +23,13 @@ stage2_rules:
 
 intraday_rules:
   trigger_gain_pct: 5.5
+  max_open_chase_pct: 8.0
   breakout_box_trigger: true
   min_morning_vol_ratio_to_prev_day: 0.30
   max_data_delay_sec: 60
+  premarket_summary: 2日前首板 + 昨日缩量分歧阴线未破板底 + 日成交≥4亿
+  entry_discipline: 竞价弱转强高开 >+2% 或早盘拉升 ≥+5.5% 突破昨日阴线高点介入
+  exit_discipline: 高开 ≥+8% 一致性过热警惕；低开低走破分时均价线直接放弃
   unselected_anomaly_policy: "仅关注竞价弱转强高开 > 2% 的分歧票。"
 
 rehearsal_template:

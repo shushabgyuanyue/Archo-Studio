@@ -1,5 +1,5 @@
 id: "bottom-volume-rebound"
-name: "经典低吸 · 缩量回踩均线企稳"
+name: "缩量回踩低吸"
 version: "v1.0"
 created_at: "2026-12-21"
 description: "同花顺经典波段低吸策略：中期站稳 MA60 上升趋势，缩量回踩 MA20/MA60 共振支撑带不破并收阳企稳。"
@@ -22,6 +22,15 @@ stage2_rules:
   max_vol_ratio_ma5: 0.90
   require_positive_close: true
   min_daily_amount_yi: 2.0
+
+intraday_rules:
+  trigger_gain_pct: 0.0
+  max_open_chase_pct: 5.0
+  breakout_box_trigger: false
+  min_morning_vol_ratio_to_prev_day: 0.20
+  premarket_summary: 站稳 MA60 上升趋势 + 缩量≤0.9x 回踩 MA20/MA60 支撑带±3.5% + 收阳企稳
+  entry_discipline: 盘中回踩支撑带（-2%~+3%）缩量不破防守位分批低吸，严禁追高
+  exit_discipline: 高开 ≥+5% 放弃追击；放量中阴击穿 MA60 多空分水岭立即止损
 
 rehearsal_template:
   - trigger: "缩量回踩 MA20 / MA60 共振支撑带收止跌阳线"

@@ -1,5 +1,5 @@
 id: limit-up-tight
-name: 短线打板 · 涨停缩量收窄
+name: 涨停缩量接力
 version: v1.3
 created_at: '2026-12-21'
 description: 近一个月出现涨停且后续波动收窄，二筛看筹码锁定与关键位；次日早盘涨幅超 7% 触发复看并核对成交证据。（基于 v1.0 沿用修改：初筛策略第二条：沪深主板非ST非科创+近一月涨停+换手率>1%）
@@ -20,9 +20,13 @@ stage2_rules:
   min_daily_amount_yi: 3.0
 intraday_rules:
   trigger_gain_pct: 7.0
+  max_open_chase_pct: 8.5
   breakout_box_trigger: true
   min_morning_vol_ratio_to_prev_day: 0.35
   max_data_delay_sec: 60
+  premarket_summary: 近22日涨停 + 2~12日缩量整理不破实体中位 + 5日振幅≤15% + 日成交≥3亿
+  entry_discipline: 早盘涨幅 ≥+7% 入列，触发突破预警价且前15分放量≥昨35%介入
+  exit_discipline: 竞价高开 ≥+8.5% 且无板块共振防砸盘；破防守位直接放弃
   unselected_anomaly_policy: 仅当盘中新异动同时满足近月涨停背景且早盘快速冲高超 7% 时，纳入右侧提示并标注「盘中新异动」，不自动覆盖盘前重点。
 rehearsal_template:
 - trigger: 次日早盘（09:30–10:30）涨幅突破 +7.0% 且站稳箱体上沿

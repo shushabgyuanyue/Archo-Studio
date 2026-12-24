@@ -1234,6 +1234,24 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .sim-rec-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .review-table .tq-tag { white-space: nowrap; }
 .review-stock-row { cursor: pointer; }
+.lab-count-inline {
+  display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px;
+  background: rgba(0,0,0,0.08); font-size: 11px; font-weight: 650;
+}
+.review-track-btn.active .lab-count-inline { background: rgba(255,255,255,0.22); color: #ffffff; }
+.lab-tab-pane { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+.lab-strat-scroll { overflow-y: auto; padding-right: 4px; }
+.lab-strat-card { align-items: flex-start; padding: 14px 16px; }
+.lab-dual-rules {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px;
+}
+.lab-rule-col {
+  padding: 9px 12px; border-radius: 9px; background: #f8f8fa; border: 1px solid #ececf0;
+}
+.lab-rule-tag {
+  display: inline-block; font-size: 11px; font-weight: 650; color: var(--ink-secondary); margin-bottom: 4px;
+}
+.lab-rule-col p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-primary); }
 @media (max-width: 960px) {
   .pool-insights-grid { grid-template-columns: minmax(0, 1fr); }
 }
