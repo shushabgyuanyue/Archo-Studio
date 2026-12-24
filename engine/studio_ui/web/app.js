@@ -925,7 +925,7 @@
                 ? `<strong class="${pctClass(r.sim_close_ret_pct)}">${fmtPct(r.sim_close_ret_pct)}</strong>`
                 : '<span class="muted-text">0.00% (空仓)</span>';
             return `
-            <tr>
+            <tr class="review-stock-row" data-sym="${r.symbol}" title="点击查看 ${r.name} 日线与作战卡">
               <td><div class="drill-stock-cell"><span class="drill-stock-name">${r.name}</span><span class="drill-stock-code">${r.symbol}</span></div></td>
               <td><span class="tq-tag ${actCls}">${r.sim_action || "空仓观望"}</span></td>
               <td style="text-align:right;font-variant-numeric:tabular-nums;">${r.open != null ? r.open.toFixed(2) : "--"} <span class="${pctClass(r.open_pct)}">${fmtPct(r.open_pct)}</span></td>
@@ -939,6 +939,12 @@
           `;
           })
           .join("");
+        tbody.querySelectorAll(".review-stock-row").forEach((tr) => {
+          tr.addEventListener("click", () => {
+            state.selectedSymbol = tr.dataset.sym;
+            document.querySelector('[data-view="view-workbench"]').click();
+          });
+        });
       } else {
         tbWrap.classList.add("hidden");
       }
@@ -1341,7 +1347,6 @@
             <div class="td-price-row">
               <strong class="td-price">${curP !== null ? curP.toFixed(2) : "未获取"}</strong>
               <span class="pct-pill ${pctClass(q.change_pct)}">${fmtPct(q.change_pct)}</span>
-              <span class="muted-text">快照：${q.quote_time || "--"}</span>
             </div>
           </div>
           <div class="td-actions">
@@ -1362,7 +1367,7 @@
           <div class="td-live-strip">
             <div class="td-stat"><span class="meta-k">开盘价 / 涨幅</span><strong>${q.open_price != null ? Number(q.open_price).toFixed(2) : "--"} <em class="${pctClass(q.open_pct)}">${fmtPct(q.open_pct)}</em></strong></div>
             <div class="td-stat"><span class="meta-k">盘中拉升力度</span><strong class="${intradayPull !== null && Number(intradayPull) >= 0 ? "pct-up" : "pct-down"}">${intradayPull !== null ? (Number(intradayPull) >= 0 ? "+" : "") + intradayPull + "%" : "--"}</strong></div>
-            <div class="td-stat"><span class="meta-k">成交额${q.auction_vol_ratio_pct != null ? " / 量比" : ""}</span><strong>${q.amount_yi != null ? Number(q.amount_yi).toFixed(2) + " 亿" : "--"}${q.auction_vol_ratio_pct != null ? ` <em>${q.auction_vol_ratio_pct}%</em>` : ""}</strong></div>
+            <div class="td-stat"><span class="meta-k">成交额${q.auction_vol_ratio_pct != null ? " / 占昨比" : ""}</span><strong>${q.amount_yi != null ? Number(q.amount_yi).toFixed(2) + " 亿" : "--"}${q.auction_vol_ratio_pct != null ? ` <em>${q.auction_vol_ratio_pct}%</em>` : ""}</strong></div>
             <div class="td-stat"><span class="meta-k">实时换手率</span><strong>${q.turnover_pct != null ? Number(q.turnover_pct).toFixed(2) + "%" : "--"}</strong></div>
           </div>
 
@@ -1389,6 +1394,7 @@
                 <div class="kv-row"><span class="meta-k">所属板块</span><strong>${cur.sector}</strong></div>
                 <div class="kv-row"><span class="meta-k">资金级别</span><strong>${(q.amount_yi || 0) >= 10 ? "大额主攻（≥10亿）" : (q.amount_yi || 0) >= 3 ? "流动性达标（≥3亿）" : "成交偏小"}</strong></div>
                 <div class="kv-row"><span class="meta-k">换手水平</span><strong>${q.turnover_pct != null ? (Number(q.turnover_pct) >= 15 ? "高换手（" + Number(q.turnover_pct).toFixed(1) + "%）" : "温和（" + Number(q.turnover_pct).toFixed(1) + "%）") : "--"}</strong></div>
+                <div class="kv-row"><span class="meta-k">竞价风控</span><strong class="${Number(q.open_pct || 0) >= 8.5 && !q.is_sector_resonance ? "pct-up" : ""}">${Number(q.open_pct || 0) >= 8.5 && !q.is_sector_resonance ? "高开 ≥8.5% 且无板块共振，防开盘砸盘" : q.is_sector_resonance ? "板块共振承接，观察开盘 15 分量能" : "非重点池标的，仅作异动观察"}</strong></div>
               </div>
             </div>
           `}
@@ -1479,7 +1485,7 @@
         $("sidebarTriageQueue").classList.toggle("hidden", !isTr);
         $("dateBarWrap").classList.toggle("hidden", isPnl);
         $("sourceBadge").classList.toggle("hidden", isPnl || !state.run || !state.run.is_demo);
-        $("strategyBadge").classList.toggle("hidden", isPnl);
+        $("strategyBadge").classList.remove("hidden");
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
         $("pageTitle").textContent = isTr ? "实操工作台" : isWb ? "标的观察" : "盈亏复盘";
         syncUrlState();
@@ -1865,15 +1871,19 @@
     });
 
     $("btnBackFromBacktests").addEventListener("click", () => {
-      document.querySelector('[data-view="view-workbench"]').click();
+      const target = state.prevView && state.prevView !== "view-backtests" ? state.prevView : "view-triage";
+      const nav = document.querySelector(`.side-nav-btn[data-view="${target}"]`);
+      if (nav) nav.click();
     });
 
     $("btnBacktestDocs").addEventListener("click", async () => {
+      if (state.view && state.view !== "view-backtests") state.prevView = state.view;
       state.view = "view-backtests";
       document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === "view-backtests"));
       document.querySelectorAll(".side-nav-btn").forEach((b) => b.classList.remove("active"));
       $("sidebarWatchlist").classList.add("hidden");
       $("sidebarTriageQueue").classList.add("hidden");
+      $("dateBarWrap").classList.add("hidden");
       $("pageTitle").textContent = "回测记录";
       const listEl = $("btReportList");
       const bodyEl = $("btReaderBody");
