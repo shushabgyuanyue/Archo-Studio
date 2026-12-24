@@ -446,19 +446,9 @@
         </div>
       </section>
 
-      <!-- 盈亏复盘视图：双链路（模拟盘·自动复盘 vs 实盘·人工复盘），各自按日期维度记录 -->
+      <!-- 盘后回溯视图：模拟盘自动收盘判卷（日期由顶栏日历组件统一选择，支持任意历史交易日） -->
       <section id="view-pnl" class="view-pane">
         <div class="pnl-light-wrap">
-          <!-- 顶部双链路切换条 -->
-          <div class="review-track-bar">
-            <div class="review-track-seg" role="tablist" aria-label="复盘链路切换">
-              <button type="button" id="btnTrackSim" class="review-track-btn active" data-track="sim">模拟盘 · 自动复盘</button>
-              <button type="button" id="btnTrackLive" class="review-track-btn" data-track="live">实盘 · 人工复盘</button>
-            </div>
-            <div id="reviewDatePickerWrap" class="review-date-pills"></div>
-          </div>
-
-          <!-- 链路 A：模拟盘 · 自动化收盘回溯复盘（无需上传收益截图，专注单日判卷；需换策略时轻量跳转策略研判空间） -->
           <div id="pnlTrackSim" class="review-track-pane">
             <div id="dailyReviewSection" class="review-audit-section">
               <div class="review-sec-head">
@@ -514,22 +504,23 @@
             </div>
           </div>
 
-          <!-- 链路 B：实盘 · 人工复盘（上传账户收益截图 + Agent Live 语音问答，按日期维度沉淀） -->
-          <div id="pnlTrackLive" class="review-track-pane hidden">
-            <div id="pnlTopAdviceCard" class="pnl-advice-banner">
-              <span class="macro-badge">实盘建议</span>
-              <span id="pnlTopAdviceText" class="pnl-advice-text">发送账户收益截图并开启 Agent Live 语音复盘，系统将以问答方式沉淀明日操作建议与收益归因。</span>
+          <!-- 关联下段：当日实盘记录与人工复盘感悟（与上方模拟盘按同一日期关联，无切换按钮） -->
+          <div id="pnlTrackLive" class="review-live-linked">
+            <div class="review-sec-head">
+              <div class="review-sec-title-row">
+                <strong>实盘记录与复盘感悟</strong>
+                <span id="pnlContinuousBadge" class="muted-text">发账户截图并开 Agent Live 语音即可自动沉淀</span>
+              </div>
+              <div class="pnl-mini-metrics">
+                <span>账户收益 <strong id="pnlReturnVal">--</strong></span>
+                <span>盈亏比 <strong id="pnlRatioVal">--</strong></span>
+                <span>区间 <span id="pnlPeriodVal">--</span></span>
+              </div>
             </div>
 
-            <div class="pnl-header">
-              <div class="pnl-metrics">
-                <div class="pnl-stat"><span class="pnl-stat-label">账户最新收益</span><strong id="pnlReturnVal" class="pnl-stat-value">--</strong></div>
-                <div class="pnl-stat-sep"></div>
-                <div class="pnl-stat"><span class="pnl-stat-label">盈亏比</span><strong id="pnlRatioVal" class="pnl-stat-value">--</strong></div>
-                <div class="pnl-stat-sep"></div>
-                <div class="pnl-stat"><span class="pnl-stat-label">统计区间</span><span id="pnlPeriodVal" class="pnl-stat-period">--</span></div>
-              </div>
-              <span id="pnlContinuousBadge" class="status-pill">暂无连续收益记录</span>
+            <div id="pnlTopAdviceCard" class="pnl-advice-banner" style="max-width:none;">
+              <span class="macro-badge">实盘建议</span>
+              <span id="pnlTopAdviceText" class="pnl-advice-text">发送账户收益截图并开启 Agent Live 语音复盘，系统将以问答方式沉淀明日操作建议与收益归因。</span>
             </div>
 
             <div id="pnlCurveCard" class="pnl-curve-card hidden">

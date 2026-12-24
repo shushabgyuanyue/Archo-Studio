@@ -19,6 +19,8 @@ from .local_kline_store import get_kline_db_path
 from .market_pulse import _is_limit_up, compute_market_pulse_readonly
 from .run_service import _load_index_readonly, _read_json_readonly, _run_path
 
+_DAILY_REVIEW_CACHE: Dict[tuple, Dict[str, Any]] = {}
+
 
 def _load_bars_for_date_pair(
     prev_date: str,
@@ -88,7 +90,7 @@ def _available_review_dates(data_dir: Optional[Path] = None) -> List[str]:
         return []
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        rows = conn.execute("SELECT DISTINCT trade_date FROM daily_bars ORDER BY trade_date DESC LIMIT 20").fetchall()
+        rows = conn.execute("SELECT DISTINCT trade_date FROM daily_bars ORDER BY trade_date DESC LIMIT 260").fetchall()
         return [r[0] for r in rows]
     finally:
         conn.close()
@@ -128,7 +130,18 @@ def build_daily_review_readonly(
     review_date: Optional[str] = None,
     data_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Compute 4-dimension post-close audit for `review_date` (defaults to latest closed date in SQLite)."""
+    """Compute 4-dimension post-close audit for `review_date` (defaults to latest closed date in SQLite).
+    Cached in-memory keyed by (review_date, db_mtime, index_mtime) for <2ms repeated loads.
+    """
+    db_path = get_kline_db_path(data_dir)
+    idx_path = (data_dir or get_data_dir()) / "runs" / "index.json"
+    db_mt = db_path.stat().st_mtime if db_path.exists() else 0.0
+    idx_mt = idx_path.stat().st_mtime if idx_path.exists() else 0.0
+    cache_key = (review_date or "__latest__", str(data_dir or ""), db_mt, idx_mt)
+    cached = _DAILY_REVIEW_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
     dates = _available_review_dates(data_dir)
     if len(dates) < 2:
         return {"ok": False, "error": "本地日线库可用交易日不足 2 天，无法执行收盘回溯"}
@@ -419,11 +432,11 @@ def build_daily_review_readonly(
             action="keep",
         )
 
-    return {
+    result = {
         "ok": True,
         "review_date": target_dt,
         "prev_date": prev_dt,
-        "available_dates": dates[:10],
+        "available_dates": dates,
         "strategy": {
             "id": cur_strat_id,
             "name": cur_strat_name,
@@ -485,3 +498,7 @@ def build_daily_review_readonly(
         },
         "stock_rows": stock_rows,
     }
+    if len(_DAILY_REVIEW_CACHE) > 64:
+        _DAILY_REVIEW_CACHE.clear()
+    _DAILY_REVIEW_CACHE[cache_key] = result
+    return result

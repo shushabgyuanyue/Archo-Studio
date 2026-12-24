@@ -1371,6 +1371,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .ops-guidance-banner.is-warn .ogb-tag { background: #c93b3b; }
 .ops-guidance-banner.is-ok .ogb-tag { background: #187a4e; }
+.review-live-linked {
+  display: flex; flex-direction: column; gap: 12px;
+  padding-top: 16px; border-top: 1px solid #ececf0;
+}
+.pnl-mini-metrics { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-secondary); }
+.pnl-mini-metrics strong { color: var(--ink-primary); margin-left: 4px; font-variant-numeric: tabular-nums; }
 @media (max-width: 960px) {
   .pool-insights-grid { grid-template-columns: minmax(0, 1fr); }
 }

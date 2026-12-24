@@ -50,10 +50,44 @@
     return r.json();
   }
 
+  function getActiveDateContext() {
+    if (state.view === "view-pnl") {
+      const dates = state.reviewAvailableDates || [];
+      return {
+        mode: "review",
+        dates,
+        activeDate: state.selectedReviewDate || dates[0] || "",
+      };
+    }
+    const dates = state.availableDates || [];
+    return {
+      mode: "workbench",
+      dates,
+      activeDate: state.selectedDate || dates[0] || "",
+    };
+  }
+
+  function syncTopDateBar() {
+    const ctx = getActiveDateContext();
+    const dates = ctx.dates;
+    const activeDate = ctx.activeDate;
+    $("dateTriggerLabel").textContent = activeDate || "选择日期";
+    if (activeDate) {
+      const parts = activeDate.split("-");
+      state.calYear = Number(parts[0]) || state.calYear || 2026;
+      state.calMonth = (Number(parts[1]) || 12) - 1;
+    }
+    renderMiniCalendar();
+    const idx = dates.indexOf(activeDate);
+    $("btnPrevDate").disabled = !dates.length || (idx >= 0 && idx >= dates.length - 1);
+    $("btnNextDate").disabled = !dates.length || (idx >= 0 && idx <= 0);
+  }
+
   function renderMiniCalendar() {
     const grid = $("calGrid");
     if (!grid) return;
-    const activeDate = state.selectedDate || (state.availableDates[0] || "2026-12-21");
+    const ctx = getActiveDateContext();
+    const activeDate = ctx.activeDate || "2026-12-24";
     if (state.calYear === null || state.calMonth === null) {
       const parts = activeDate.split("-");
       state.calYear = Number(parts[0]) || 2026;
@@ -66,7 +100,7 @@
     const firstDay = new Date(y, m, 1);
     const startPad = (firstDay.getDay() + 6) % 7; // Monday = 0
     const daysInMonth = new Date(y, m + 1, 0).getDate();
-    const validSet = new Set(state.availableDates || []);
+    const validSet = new Set(ctx.dates || []);
     const cells = [];
     for (let i = 0; i < startPad; i++) cells.push('<span class="cal-empty"></span>');
     for (let d = 1; d <= daysInMonth; d++) {
@@ -85,7 +119,11 @@
     grid.querySelectorAll(".cal-day.has-data").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("datePopover").classList.add("hidden");
-        selectTradeDate(btn.dataset.dt);
+        if (ctx.mode === "review") {
+          loadDailyReviewReadonly(btn.dataset.dt);
+        } else {
+          selectTradeDate(btn.dataset.dt);
+        }
       });
     });
   }
@@ -895,17 +933,10 @@
       const st = rv.strategy || {};
       $("reviewDateMeta").textContent = `${rv.prev_date} 选股 → ${rv.review_date} 收盘判卷 · ${st.name || st.id} ${st.version || ""}`;
 
-      // 最近交易日快速切换药丸（按日期维度独立记录）
-      const dtWrap = $("reviewDatePickerWrap");
-      if (dtWrap && (rv.available_dates || []).length) {
-        dtWrap.innerHTML = rv.available_dates
-          .slice(0, 5)
-          .map((d) => `<button type="button" class="rv-dt-pill${d === rv.review_date ? " active" : ""}" data-rdt="${d}">${d}</button>`)
-          .join("");
-        dtWrap.querySelectorAll(".rv-dt-pill").forEach((b) => {
-          b.addEventListener("click", () => loadDailyReviewReadonly(b.dataset.rdt));
-        });
-      }
+      // 同步盘后回溯可用交易日至顶栏日历选择器（支持任意历史交易日）
+      state.reviewAvailableDates = rv.available_dates || [];
+      state.selectedReviewDate = rv.review_date;
+      if (state.view === "view-pnl") syncTopDateBar();
 
       // 轻量策略研判跳转提示（不在盘后回溯重复展开长段策略推荐，只在建议切换时给一行直达入口）
       const rec = rv.strategy_recommendation || {};
@@ -1568,16 +1599,20 @@
         const isPnl = state.view === "view-pnl";
         $("sidebarWatchlist").classList.toggle("hidden", !isWb);
         $("sidebarTriageQueue").classList.toggle("hidden", !isTr);
-        $("dateBarWrap").classList.toggle("hidden", !isWb);
+        $("dateBarWrap").classList.toggle("hidden", !(isWb || isPnl));
         $("sourceBadge").classList.toggle("hidden", !isWb || !state.run || !state.run.is_demo);
         $("strategyBadge").classList.remove("hidden");
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
         $("pageTitle").textContent = isTr ? "盘中作战" : isWb ? "盘前标的" : "盘后回溯";
         syncUrlState();
         closeDrawers();
-        if (isPnl) loadPnlReadonly();
-        else if (state.view === "view-triage") renderTriageConsole();
-        else {
+        if (isPnl) {
+          syncTopDateBar();
+          loadPnlReadonly();
+        } else if (state.view === "view-triage") {
+          renderTriageConsole();
+        } else {
+          syncTopDateBar();
           renderWatchlist();
           renderDetail();
           setTimeout(() => { const c = findActiveCandidate(); if (c) drawChartForCandidate(c); }, 30);
@@ -1626,18 +1661,24 @@
       }
     });
     $("btnPrevDate").addEventListener("click", () => {
-      const dates = state.availableDates || [];
+      const ctx = getActiveDateContext();
+      const dates = ctx.dates;
       if (!dates.length) return;
-      const idx = dates.indexOf(state.selectedDate);
+      const idx = dates.indexOf(ctx.activeDate);
       const nextDt = idx < 0 ? dates[0] : dates[Math.min(dates.length - 1, idx + 1)];
-      if (nextDt && nextDt !== state.selectedDate) selectTradeDate(nextDt);
+      if (!nextDt || nextDt === ctx.activeDate) return;
+      if (ctx.mode === "review") loadDailyReviewReadonly(nextDt);
+      else selectTradeDate(nextDt);
     });
     $("btnNextDate").addEventListener("click", () => {
-      const dates = state.availableDates || [];
+      const ctx = getActiveDateContext();
+      const dates = ctx.dates;
       if (!dates.length) return;
-      const idx = dates.indexOf(state.selectedDate);
+      const idx = dates.indexOf(ctx.activeDate);
       const nextDt = idx < 0 ? dates[0] : dates[Math.max(0, idx - 1)];
-      if (nextDt && nextDt !== state.selectedDate) selectTradeDate(nextDt);
+      if (!nextDt || nextDt === ctx.activeDate) return;
+      if (ctx.mode === "review") loadDailyReviewReadonly(nextDt);
+      else selectTradeDate(nextDt);
     });
 
     $("watchlistSearch").addEventListener("input", (e) => {
@@ -2202,7 +2243,7 @@
   }
 
   bindEvents();
-  $("dateBarWrap").classList.toggle("hidden", state.view !== "view-workbench");
+  $("dateBarWrap").classList.toggle("hidden", !(state.view === "view-workbench" || state.view === "view-pnl"));
   if (state.view && state.view !== "view-triage") {
     const navBtn = document.querySelector(`.side-nav-btn[data-view="${state.view}"]`);
     if (navBtn) navBtn.click();
