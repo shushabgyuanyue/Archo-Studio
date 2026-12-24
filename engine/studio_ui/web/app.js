@@ -842,6 +842,13 @@
 
   async function loadDailyReviewReadonly(reviewDate = null) {
     const qs = reviewDate ? `?date=${encodeURIComponent(reviewDate)}` : "";
+    if (reviewDate) {
+      $("reviewDateMeta").textContent = `正在判卷 ${reviewDate}...`;
+      const dtWrap0 = $("reviewDatePickerWrap");
+      if (dtWrap0) {
+        dtWrap0.querySelectorAll(".rv-dt-pill").forEach((b) => b.classList.toggle("active", b.dataset.rdt === reviewDate));
+      }
+    }
     try {
       const rv = await apiGet(`/api/daily-review${qs}`);
       if (!rv || !rv.ok) {
@@ -1170,6 +1177,9 @@
         rehearsal: cand.operation_rehearsal || null,
         m5: cand.m5_analysis || null,
         shortReason: cand.short_reason || "",
+        isLimitUp: Boolean(a.is_limit_up),
+        isYizi: Boolean(a.is_yizi),
+        dailyPos: a.daily_position || null,
         quote: {
           prev_close: (fItem && fItem.quote && fItem.quote.prev_close) ?? null,
           open_price: a.open_price ?? null,
@@ -1206,6 +1216,9 @@
         rehearsal: cand.operation_rehearsal || null,
         m5: cand.m5_analysis || null,
         shortReason: cand.short_reason || "",
+        isLimitUp: Boolean(a.is_limit_up),
+        isYizi: Boolean(a.is_yizi),
+        dailyPos: a.daily_position || null,
         quote: {
           prev_close: q.prev_close ?? null,
           open_price: q.open_price ?? null,
@@ -1274,6 +1287,19 @@
         tags.push({ text: "竞价强高开", cls: "tag-cap" });
         reasons.push({ label: `竞价高开(${fmtPct(item.quote.open_pct)})`, pts: "+8" });
         score += 8;
+      }
+      if (item.isYizi) {
+        tags.push({ text: "一字板", cls: "tag-drop" });
+        reasons.push({ label: "一字板难买", pts: "-120" });
+        score -= 120;
+      } else if (item.isLimitUp) {
+        tags.push({ text: "已封板", cls: "tag-mid" });
+        reasons.push({ label: "已封板(参照)", pts: "-80" });
+        score -= 80;
+      } else {
+        tags.push({ text: "可买活口", cls: "tag-focus" });
+        reasons.push({ label: "未封板可买", pts: "+30" });
+        score += 30;
       }
       if (isDropped) {
         tags.push({ text: "竞价放弃", cls: "tag-drop" });
@@ -1395,10 +1421,22 @@
             <div class="td-section">
               <div class="td-sec-title">异动核对</div>
               <div class="kv-grid" style="margin-top:4px;">
-                <div class="kv-row"><span class="meta-k">所属板块</span><strong>${cur.sector}</strong></div>
-                <div class="kv-row"><span class="meta-k">资金级别</span><strong>${(q.amount_yi || 0) >= 10 ? "大额主攻（≥10亿）" : (q.amount_yi || 0) >= 3 ? "流动性达标（≥3亿）" : "成交偏小"}</strong></div>
-                <div class="kv-row"><span class="meta-k">换手水平</span><strong>${q.turnover_pct != null ? (Number(q.turnover_pct) >= 15 ? "高换手（" + Number(q.turnover_pct).toFixed(1) + "%）" : "温和（" + Number(q.turnover_pct).toFixed(1) + "%）") : "--"}</strong></div>
-                <div class="kv-row"><span class="meta-k">竞价风控</span><strong class="${Number(q.open_pct || 0) >= 8.5 && !q.is_sector_resonance ? "pct-up" : ""}">${Number(q.open_pct || 0) >= 8.5 && !q.is_sector_resonance ? "高开 ≥8.5% 且无板块共振，防开盘砸盘" : q.is_sector_resonance ? "板块共振承接，观察开盘 15 分量能" : "非重点池标的，仅作异动观察"}</strong></div>
+                <div class="kv-row"><span class="meta-k">所属板块</span><strong>${cur.sector}${q.is_sector_resonance ? `（共振 ${q.sector_resonance_count} 只）` : ""}</strong></div>
+                <div class="kv-row"><span class="meta-k">日线位置</span><strong>${cur.dailyPos ? `${cur.dailyPos.pos_tag} · 近20日 ${cur.dailyPos.ret_20d_pct >= 0 ? "+" : ""}${cur.dailyPos.ret_20d_pct}% · 距MA60 ${cur.dailyPos.dist_ma60_pct >= 0 ? "+" : ""}${cur.dailyPos.dist_ma60_pct}% · 近月${cur.dailyPos.lu_count_22d}板` : "本地库未收录"}</strong></div>
+                <div class="kv-row"><span class="meta-k">资金 / 换手</span><strong>${(q.amount_yi || 0) >= 10 ? "大额主攻（≥10亿）" : (q.amount_yi || 0) >= 3 ? "流动性达标（≥3亿）" : "成交偏小"} · 换手 ${q.turnover_pct != null ? Number(q.turnover_pct).toFixed(1) + "%" : "--"}</strong></div>
+                <div class="kv-row"><span class="meta-k">买卖指引</span><strong class="${cur.isYizi || cur.isLimitUp || (Number(q.open_pct || 0) >= 8.5 && !q.is_sector_resonance) || (intradayPull !== null && Number(intradayPull) < -1.5) ? "pct-up" : "pct-down"}">${
+                  cur.isYizi
+                    ? "一字板买不进，仅作主线情绪锚"
+                    : cur.isLimitUp
+                    ? "已封板不盲目排板，盯炸板回封或板块补涨活口"
+                    : Number(q.open_pct || 0) >= 8.5 && !q.is_sector_resonance
+                    ? "一致高开 ≥8.5% 且无板块共振，防开盘砸盘"
+                    : intradayPull !== null && Number(intradayPull) < -1.5
+                    ? "分时冲高回落走弱，警惕诱多"
+                    : q.is_sector_resonance && (q.amount_yi || 0) >= 3 && (!cur.dailyPos || cur.dailyPos.pos_tag !== "高位加速")
+                    ? "主线板块共振 + 活口可买，回踩分时均价不破可关注"
+                    : "非重点池标的，观察承接量能后再定"
+                }</strong></div>
               </div>
             </div>
           `}
@@ -1487,8 +1525,8 @@
         const isPnl = state.view === "view-pnl";
         $("sidebarWatchlist").classList.toggle("hidden", !isWb);
         $("sidebarTriageQueue").classList.toggle("hidden", !isTr);
-        $("dateBarWrap").classList.toggle("hidden", isPnl);
-        $("sourceBadge").classList.toggle("hidden", isPnl || !state.run || !state.run.is_demo);
+        $("dateBarWrap").classList.toggle("hidden", !isWb);
+        $("sourceBadge").classList.toggle("hidden", !isWb || !state.run || !state.run.is_demo);
         $("strategyBadge").classList.remove("hidden");
         $("runStatusPill").classList.toggle("hidden", isPnl || !state.run || state.run.status !== "failed");
         $("pageTitle").textContent = isTr ? "盘中作战" : isWb ? "盘前标的" : "盘后回溯";
@@ -2001,6 +2039,7 @@
   }
 
   bindEvents();
+  $("dateBarWrap").classList.toggle("hidden", state.view !== "view-workbench");
   if (state.view && state.view !== "view-triage") {
     const navBtn = document.querySelector(`.side-nav-btn[data-view="${state.view}"]`);
     if (navBtn) navBtn.click();

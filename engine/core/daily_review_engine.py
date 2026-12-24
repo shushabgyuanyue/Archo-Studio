@@ -97,15 +97,9 @@ def _available_review_dates(data_dir: Optional[Path] = None) -> List[str]:
 def _find_prev_run_for_review(prev_date: str, data_dir: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     idx = _load_index_readonly(data_dir)
     runs = idx.get("runs") or []
-    # Match exact trade_date == prev_date first
+    # Strictly match exact trade_date == prev_date (never silently mismatch an older day's picks)
     for r in runs:
         if r.get("trade_date") == prev_date and r.get("status") == "completed" and not r.get("is_demo"):
-            full = _read_json_readonly(_run_path(r["run_id"], data_dir))
-            if full:
-                return full
-    # Fallback: latest completed run strictly before review_date
-    for r in runs:
-        if r.get("trade_date") and r.get("trade_date") <= prev_date and r.get("status") == "completed" and not r.get("is_demo"):
             full = _read_json_readonly(_run_path(r["run_id"], data_dir))
             if full:
                 return full

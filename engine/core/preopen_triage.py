@@ -69,6 +69,8 @@ def fetch_quotes_tencent(symbols: List[str], timeout: int = 6) -> Dict[str, Dict
             if not prev_close or not ref_p:
                 continue
             open_pct = round((ref_p / prev_close - 1) * 100, 2)
+            cur_p = price or ref_p
+            change_pct = round((cur_p / prev_close - 1) * 100, 2)
             # parts[37] is amount in 万元 on Tencent quote
             amt_wan = _f(37)
             amt_yi = round(amt_wan / 10000.0, 3) if amt_wan is not None else None
@@ -81,8 +83,9 @@ def fetch_quotes_tencent(symbols: List[str], timeout: int = 6) -> Dict[str, Dict
                 "name": parts[1].strip(),
                 "prev_close": prev_close,
                 "open_price": open_p,
-                "latest_price": price or ref_p,
+                "latest_price": cur_p,
                 "open_pct": open_pct,
+                "change_pct": change_pct,
                 "amount_yi": amt_yi,
                 "turnover_pct": _f(38),
                 "quote_time": quote_time or now_iso(),
@@ -317,10 +320,14 @@ def fetch_stock_news_batch(
         except Exception:
             pass
 
-        # Deduplicate by title prefix, sort by catalyst relevance score then recency, cap at limit_per_stock (3)
+        # Deduplicate by title prefix; prioritize TODAY's live catalysts first, then relevance score & recency
+        today_md = datetime.now().strftime("%m-%d")
         deduped = []
         seen_t = set()
-        candidates.sort(key=lambda x: (x["_score"], x["_sort_t"]), reverse=True)
+        candidates.sort(
+            key=lambda x: (1 if today_md in (x.get("time") or "") else 0, x["_score"], x["_sort_t"]),
+            reverse=True,
+        )
         for c in candidates:
             key = c["title"][:18]
             if key in seen_t:
@@ -422,6 +429,52 @@ def fetch_quotes_tencent_chunked(
     return out
 
 
+def _load_daily_position_map_readonly(
+    symbols: List[str],
+    data_dir: Optional[Path] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Fast local SQLite lookup returning 20d return, distance to MA60, and 22d limit-up count."""
+    db_path = get_kline_db_path(data_dir)
+    if not symbols or not db_path.exists():
+        return {}
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    out: Dict[str, Dict[str, Any]] = {}
+    try:
+        for sym in symbols:
+            rows = conn.execute(
+                "SELECT close, change_pct FROM daily_bars WHERE symbol = ? ORDER BY trade_date DESC LIMIT 60",
+                (sym,),
+            ).fetchall()
+            if len(rows) < 5:
+                continue
+            closes = [float(r[0]) for r in rows if r[0] and float(r[0]) > 0]
+            chgs = [float(r[1] or 0.0) for r in rows]
+            if not closes:
+                continue
+            last_c = closes[0]
+            c20 = closes[min(19, len(closes) - 1)]
+            ret_20d = round((last_c / c20 - 1.0) * 100.0, 1) if c20 > 0 else None
+            ma60 = sum(closes) / len(closes)
+            dist_ma60 = round((last_c / ma60 - 1.0) * 100.0, 1) if ma60 > 0 else None
+            lu_thresh = 19.5 if sym.startswith(("300", "301")) else 9.8
+            lu_22d = sum(1 for x in chgs[:22] if x >= lu_thresh)
+            if ret_20d is not None and ret_20d >= 35.0:
+                pos_tag = "高位加速"
+            elif ret_20d is not None and ret_20d <= 15.0 and (dist_ma60 is None or dist_ma60 <= 18.0):
+                pos_tag = "低位启动"
+            else:
+                pos_tag = "中位波段"
+            out[sym] = {
+                "ret_20d_pct": ret_20d,
+                "dist_ma60_pct": dist_ma60,
+                "lu_count_22d": lu_22d,
+                "pos_tag": pos_tag,
+            }
+    finally:
+        conn.close()
+    return out
+
+
 def scan_intraday_anomalies(
     universe_symbols: List[str],
     focus_symbols: List[str],
@@ -430,7 +483,7 @@ def scan_intraday_anomalies(
     min_change_pct: float = 7.0,
     max_items: int = 40,
 ) -> Dict[str, Any]:
-    """Scan full-market public quotes for stocks surging >= min_change_pct (+7%) with auction volume ratio & sector resonance."""
+    """Scan full-market public quotes for stocks surging >= min_change_pct (+7%) with buyability, daily position & sector resonance."""
     focus_set = {_normalize_symbol(s) for s in focus_symbols}
     sec_map = sector_map or {}
     prev_amt_map = prev_amount_map or {}
@@ -453,6 +506,11 @@ def scan_intraday_anomalies(
         prev_yi = prev_amt_map.get(sym)
         vol_ratio_pct = round((amt_yi / prev_yi) * 100.0, 1) if (amt_yi and prev_yi and prev_yi > 0) else None
         is_res = sym in focus_set
+        is_chinext = sym.startswith(("300", "301"))
+        lu_line = 19.5 if is_chinext else 9.8
+        open_pct = q.get("open_pct")
+        is_lu = chg >= lu_line
+        is_yizi = bool(open_pct is not None and open_pct >= (lu_line - 0.3) and is_lu)
         anomalies.append({
             "symbol": sym,
             "name": name,
@@ -460,7 +518,7 @@ def scan_intraday_anomalies(
             "latest_price": q.get("latest_price"),
             "open_price": q.get("open_price"),
             "change_pct": chg,
-            "open_pct": q.get("open_pct"),
+            "open_pct": open_pct,
             "amount_yi": amt_yi,
             "prev_amount_yi": prev_yi,
             "auction_vol_ratio_pct": vol_ratio_pct,
@@ -468,6 +526,8 @@ def scan_intraday_anomalies(
             "quote_time": q.get("quote_time"),
             "source": q.get("source") or "腾讯公开行情(只读)",
             "is_resonance": is_res,
+            "is_limit_up": is_lu,
+            "is_yizi": is_yizi,
         })
 
     # Compute sector resonance (how many >=+7% anomalies share the same real sector)
@@ -479,15 +539,22 @@ def scan_intraday_anomalies(
         a["sector_resonance_count"] = sc
         a["is_sector_resonance"] = sc >= 3
 
+    # Buyable-first ranking: focus resonance > buyable (not sealed limit-up) > sector resonance > amount & change_pct; yizi last
     anomalies.sort(
         key=lambda x: (
             1 if x["is_resonance"] else 0,
+            0 if x["is_yizi"] else (1 if x["is_limit_up"] else 2),
             1 if x["is_sector_resonance"] else 0,
-            x.get("change_pct") or 0.0,
             x.get("amount_yi") or 0.0,
+            x.get("change_pct") or 0.0,
         ),
         reverse=True,
     )
+    top_items = anomalies[:max_items]
+    pos_map = _load_daily_position_map_readonly([a["symbol"] for a in top_items])
+    for a in top_items:
+        a["daily_position"] = pos_map.get(a["symbol"])
+
     phase = _detect_session_phase(sample_time)
     return {
         "ok": True,
@@ -501,7 +568,7 @@ def scan_intraday_anomalies(
         "session_phase": phase,
         "quote_time": sample_time,
         "source": "腾讯公开行情(只读)",
-        "items": anomalies[:max_items],
+        "items": top_items,
     }
 
 
