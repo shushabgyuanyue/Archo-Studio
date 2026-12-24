@@ -416,6 +416,34 @@
       $("macroSummaryText").textContent = verdict;
       const mp = run.market_pulse;
       const chipsEl = $("macroPulseChips");
+      // 同步渲染「策略研判空间 → 市场研判」顶部一眼看市场图标卡
+      const regIcon = $("labRegimeIcon");
+      const regLabel = $("labRegimeLabel");
+      const regDate = $("labRegimeDate");
+      const regDesc = $("labRegimeDesc");
+      const kpiWrap = $("labMarketKpis");
+      if (regIcon && regLabel && regDesc) {
+        const isWeak = weakSum >= 60 || (mp && mp.ok && mp.next_day_avg_pct != null && mp.next_day_avg_pct < 0);
+        const isStrong = weakSum < 40 && mp && mp.ok && mp.next_day_avg_pct != null && mp.next_day_avg_pct >= 1.5;
+        regIcon.className = "lmh-icon " + (isWeak ? "is-weak" : isStrong ? "is-strong" : "is-neutral");
+        regIcon.innerHTML = isWeak
+          ? '<svg viewBox="0 0 24 24"><path d="M4 7l6 6 4-4 6 6"/><path d="M15 15h5v-5"/></svg>'
+          : isStrong
+          ? '<svg viewBox="0 0 24 24"><path d="M4 17l6-6 4 4 6-6"/><path d="M15 9h5v5"/></svg>'
+          : '<svg viewBox="0 0 24 24"><path d="M4 12h16"/><path d="M14 8l4 4-4 4"/></svg>';
+        regLabel.textContent = isWeak ? "存量偏弱 · 宜控仓防守" : isStrong ? "主线强势 · 积极跟随" : "震荡分化 · 聚焦前排";
+        if (regDate) regDate.textContent = `数据日期 ${run.trade_date || "--"} · 私有指标交叉验证`;
+        regDesc.textContent = verdict;
+      }
+      if (kpiWrap && mp && mp.ok) {
+        const kpis = [
+          { k: "昨涨停溢价", v: mp.next_day_avg_pct != null ? `${mp.next_day_avg_pct >= 0 ? "+" : ""}${mp.next_day_avg_pct}%` : "--", cls: mp.next_day_avg_pct >= 0 ? "pct-up" : "pct-down" },
+          { k: "连板高度", v: mp.max_streak != null ? `${mp.max_streak} 板` : "--", cls: "" },
+          { k: "炸板率", v: mp.blown_rate_pct != null ? `${mp.blown_rate_pct}%` : "--", cls: mp.blown_rate_pct >= 35 ? "pct-down" : "" },
+          { k: "初筛池环比", v: mp.stage1_pool_delta != null ? `${mp.stage1_pool_delta >= 0 ? "+" : ""}${mp.stage1_pool_delta}` : "--", cls: "" },
+        ];
+        kpiWrap.innerHTML = kpis.map((x) => `<div class="lmh-kpi"><span class="meta-k">${x.k}</span><strong class="${x.cls}">${x.v}</strong></div>`).join("");
+      }
       if (chipsEl && mp && mp.ok) {
         const chips = [];
         if (mp.next_day_avg_pct != null) {
@@ -1051,11 +1079,13 @@
     if (r.includes("成交额")) return "日成交额未达门槛";
     if (r.includes("整理") && r.includes("超出")) return "涨停后整理天数超出区间";
     if (r.includes("未检测到有效涨停")) return "近22日未检测到有效涨停";
-    return "其他策略规则排除";
+    const firstPart = r.split(/[；;]/)[0].trim();
+    return firstPart || "其他策略规则排除";
   }
 
   function openDrilldown(mode, key) {
     if (!state.run) return;
+    state.drillReturnView = state.view;
     const all = state.run.candidates || [];
     let items = [];
     if (mode === "reason") {
@@ -1649,8 +1679,15 @@
     $("btnPrevStock").addEventListener("click", () => stepFocus(-1));
     $("btnNextStock").addEventListener("click", () => stepFocus(1));
     $("btnBackWorkbench").addEventListener("click", () => {
-      document.querySelector('[data-view="view-workbench"]').click();
+      if (state.drillReturnView === "view-strategy-lab") {
+        loadStrategyLab("market");
+      } else {
+        document.querySelector('[data-view="view-workbench"]').click();
+      }
     });
+    if ($("btnJumpMarketLab")) {
+      $("btnJumpMarketLab").addEventListener("click", () => loadStrategyLab("market"));
+    }
     if ($("btnTrackSim")) $("btnTrackSim").addEventListener("click", () => switchReviewTrack("sim"));
     if ($("btnTrackLive")) $("btnTrackLive").addEventListener("click", () => switchReviewTrack("live"));
     if ($("btnOpenStratSwitchFromReview")) {
@@ -1670,17 +1707,27 @@
           state.activeStrategyLabel = `${picked.name || picked.id} ${ver} ▾`;
           state.activeStrategyObj = picked;
           $("strategyBadge").textContent = state.activeStrategyLabel;
+          const ir = picked.intraday_rules || {};
+          const hintEl = $("triageQueueRuleHint");
+          if (hintEl) {
+            const trig = ir.trigger_gain_pct != null && Number(ir.trigger_gain_pct) > 0 ? `硬红线 ≥+${ir.trigger_gain_pct}%` : "支撑低吸 · 不追高";
+            hintEl.textContent = `${trig} · 共振 > 活口 > 板块`;
+          }
         }
       } catch (_) {}
     }
 
     function switchLabTab(tab) {
-      const isManage = tab !== "exp";
+      const isManage = tab === "manage";
+      const isMarket = tab === "market";
+      const isExp = tab === "exp";
       $("btnLabManage").classList.toggle("active", isManage);
-      $("btnLabExp").classList.toggle("active", !isManage);
+      $("btnLabMarket").classList.toggle("active", isMarket);
+      $("btnLabExp").classList.toggle("active", isExp);
       $("labTabManage").classList.toggle("hidden", !isManage);
-      $("labTabExp").classList.toggle("hidden", isManage);
-      $("btnRunCompareAll").classList.toggle("hidden", isManage);
+      $("labTabMarket").classList.toggle("hidden", !isMarket);
+      $("labTabExp").classList.toggle("hidden", !isExp);
+      $("btnRunCompareAll").classList.toggle("hidden", !isExp);
     }
 
     async function loadBacktestDocsInLab() {
@@ -1913,6 +1960,7 @@
     $("btnRunCompareAll").addEventListener("click", () => triggerMultiStrategyCompare($("btnRunCompareAll")));
     $("strategyBadge").addEventListener("click", () => loadStrategyLab("manage"));
     $("btnLabManage").addEventListener("click", () => switchLabTab("manage"));
+    $("btnLabMarket").addEventListener("click", () => switchLabTab("market"));
     $("btnLabExp").addEventListener("click", () => switchLabTab("exp"));
     $("btnBackFromLab").addEventListener("click", () => {
       const target = state.prevView && state.prevView !== "view-strategy-lab" ? state.prevView : "view-triage";

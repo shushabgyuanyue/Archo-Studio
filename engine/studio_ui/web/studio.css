@@ -1262,6 +1262,35 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   transition: all .12s ease;
 }
 .review-lab-link:hover { background: rgba(201, 59, 59, 0.12); border-color: rgba(201, 59, 59, 0.45); }
+.macro-lab-link {
+  border: 0; background: transparent; color: var(--ink-secondary);
+  font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; padding: 2px 6px; border-radius: 6px;
+}
+.macro-lab-link:hover { background: #ececf0; color: var(--ink-primary); }
+.lab-market-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  padding: 16px 20px; border: 1px solid #e6e6ea; border-radius: 14px; background: #fbfbfc;
+}
+.lmh-left { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
+.lmh-icon {
+  width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #f0f0f3; color: #3f3f46;
+}
+.lmh-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lmh-icon.is-weak { background: rgba(24, 122, 78, 0.10); color: #187a4e; }
+.lmh-icon.is-strong { background: rgba(201, 59, 59, 0.10); color: #c93b3b; }
+.lmh-copy { min-width: 0; }
+.lmh-title-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+.lmh-title-row strong { font-size: 16px; font-weight: 700; color: var(--ink-primary); }
+.lmh-desc { margin: 0; font-size: 12.5px; color: var(--ink-secondary); line-height: 1.5; }
+.lmh-kpis { display: flex; gap: 16px; flex-shrink: 0; }
+.lmh-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 74px; text-align: right; }
+.lmh-kpi strong { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lab-insights-bar {
+  margin: 0 !important; padding: 16px 18px !important;
+  border: 1px solid #e6e6ea !important; border-radius: 14px !important; background: #ffffff;
+}
 @media (max-width: 960px) {
   .pool-insights-grid { grid-template-columns: minmax(0, 1fr); }
 }

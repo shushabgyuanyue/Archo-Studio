@@ -40,7 +40,7 @@
           <span>优先级队列</span>
           <span id="triageQueueMeta" class="muted-text">0 只</span>
         </div>
-        <div class="queue-rule-hint">硬红线 ≥+7% · 共振 &gt; 板块共振 &gt; 大额</div>
+        <div id="triageQueueRuleHint" class="queue-rule-hint">硬红线 ≥+7% · 共振 &gt; 活口 &gt; 板块</div>
         <div class="watchlist-scroll">
           <div id="triageQueueList" class="stock-list"></div>
         </div>
@@ -125,30 +125,12 @@
           <p>请在桌面 Agent 下达任务（例如「用策略 A 跑重点名单」），完成后本页自动只读展示同一份 <code>run_id</code> 重点名单与证据。</p>
         </div>
 
-        <!-- 宏观异动脉搏一言条（展示本地全量库算出的真实情绪指标 + 一句结论） -->
+        <!-- 极简大盘结论条（只放一句结论与4个核心数字，点击直达策略研判空间看完整私有指标） -->
         <div id="macroPulseBar" class="macro-pulse-bar hidden">
           <span class="macro-badge">大盘脉搏</span>
           <span id="macroSummaryText" class="macro-summary-text">--</span>
           <div id="macroPulseChips" class="macro-chips"></div>
-        </div>
-
-        <!-- 顶部紧凑视觉条带：左侧券商红深浅板块热力图 + 右侧外拉折线环形图（点击穿透看全部） -->
-        <div id="topInsightsBar" class="top-insights-bar hidden">
-          <section id="sectorBox" class="callout-donut-panel hidden">
-            <div class="callout-panel-head">
-              <h3>近期涨停热点板块</h3>
-              <span id="cntStage1Sec" class="muted-text">面积按家数 · 点击看全部</span>
-            </div>
-            <div id="sectorTreemapWrap" class="treemap-wrap"></div>
-          </section>
-
-          <section id="breakdownBox" class="callout-donut-panel hidden">
-            <div class="callout-panel-head">
-              <h3>二筛排除原因</h3>
-              <span id="cntNonFocus" class="muted-text">点击扇区或标签看全部</span>
-            </div>
-            <div id="bdDonutWrap" class="callout-svg-wrap"></div>
-          </section>
+          <button type="button" id="btnJumpMarketLab" class="macro-lab-link" title="前往策略研判空间查看私有指标交叉验证">市场研判 →</button>
         </div>
 
         <div id="workbenchGrid" class="workbench-grid">
@@ -305,15 +287,16 @@
         </div>
       </section>
 
-      <!-- 独立整页：策略研判空间（策略管理与全链路剧本 + 策略回溯实验） -->
+      <!-- 独立整页：策略研判空间（策略管理与推荐 + 私有指标市场研判 + 策略回溯实验） -->
       <section id="view-strategy-lab" class="view-pane">
         <div class="drill-wrap">
           <div class="drill-header">
             <div class="drill-header-left">
               <button type="button" id="btnBackFromLab" class="btn btn-subtle btn-sm drill-back-btn">← 返回</button>
               <div class="review-track-seg" role="tablist" aria-label="策略研判空间切换">
-                <button type="button" id="btnLabManage" class="review-track-btn active" data-labtab="manage">策略管理与推荐</button>
-                <button type="button" id="btnLabExp" class="review-track-btn" data-labtab="exp">策略回溯实验 <span id="btTotalPill" class="lab-count-inline">0</span></button>
+                <button type="button" id="btnLabManage" class="review-track-btn active" data-labtab="manage">策略与推荐</button>
+                <button type="button" id="btnLabMarket" class="review-track-btn" data-labtab="market">市场研判</button>
+                <button type="button" id="btnLabExp" class="review-track-btn" data-labtab="exp">回溯实验 <span id="btTotalPill" class="lab-count-inline">0</span></button>
               </div>
             </div>
             <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm hidden">一键策略回溯对比</button>
@@ -331,6 +314,41 @@
               </div>
             </div>
             <div id="labStrategyList" class="ssc-list lab-strat-scroll"></div>
+          </div>
+
+          <!-- Tab 2：私有指标市场研判（顶部一眼看市场状态图标卡 + 热点板块热力图 + 二筛排除原因环图） -->
+          <div id="labTabMarket" class="lab-tab-pane hidden">
+            <div id="labMarketHero" class="lab-market-hero">
+              <div class="lmh-left">
+                <div id="labRegimeIcon" class="lmh-icon" aria-hidden="true"></div>
+                <div class="lmh-copy">
+                  <div class="lmh-title-row">
+                    <strong id="labRegimeLabel">--</strong>
+                    <span id="labRegimeDate" class="muted-text">--</span>
+                  </div>
+                  <p id="labRegimeDesc" class="lmh-desc">--</p>
+                </div>
+              </div>
+              <div id="labMarketKpis" class="lmh-kpis"></div>
+            </div>
+
+            <div id="topInsightsBar" class="top-insights-bar lab-insights-bar">
+              <section id="sectorBox" class="callout-donut-panel hidden">
+                <div class="callout-panel-head">
+                  <h3>初筛热点板块分布</h3>
+                  <span id="cntStage1Sec" class="muted-text">面积按家数 · 点击看全部</span>
+                </div>
+                <div id="sectorTreemapWrap" class="treemap-wrap"></div>
+              </section>
+
+              <section id="breakdownBox" class="callout-donut-panel hidden">
+                <div class="callout-panel-head">
+                  <h3>二筛排除原因</h3>
+                  <span id="cntNonFocus" class="muted-text">点击扇区或标签看全部</span>
+                </div>
+                <div id="bdDonutWrap" class="callout-svg-wrap"></div>
+              </section>
+            </div>
           </div>
 
           <!-- Tab 2：策略回溯实验（多策略横向回溯对比与历史实验报告） -->
