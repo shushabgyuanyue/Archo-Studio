@@ -1680,13 +1680,13 @@
     $("btnNextStock").addEventListener("click", () => stepFocus(1));
     $("btnBackWorkbench").addEventListener("click", () => {
       if (state.drillReturnView === "view-strategy-lab") {
-        loadStrategyLab("market");
+        loadStrategyLab();
       } else {
         document.querySelector('[data-view="view-workbench"]').click();
       }
     });
     if ($("btnJumpMarketLab")) {
-      $("btnJumpMarketLab").addEventListener("click", () => loadStrategyLab("market"));
+      $("btnJumpMarketLab").addEventListener("click", () => loadStrategyLab());
     }
     if ($("btnTrackSim")) $("btnTrackSim").addEventListener("click", () => switchReviewTrack("sim"));
     if ($("btnTrackLive")) $("btnTrackLive").addEventListener("click", () => switchReviewTrack("live"));
@@ -1717,62 +1717,50 @@
       } catch (_) {}
     }
 
-    function switchLabTab(tab) {
-      const isManage = tab === "manage";
-      const isMarket = tab === "market";
-      const isExp = tab === "exp";
-      $("btnLabManage").classList.toggle("active", isManage);
-      $("btnLabMarket").classList.toggle("active", isMarket);
-      $("btnLabExp").classList.toggle("active", isExp);
-      $("labTabManage").classList.toggle("hidden", !isManage);
-      $("labTabMarket").classList.toggle("hidden", !isMarket);
-      $("labTabExp").classList.toggle("hidden", !isExp);
-      $("btnRunCompareAll").classList.toggle("hidden", !isExp);
-    }
-
-    async function loadBacktestDocsInLab() {
-      const listEl = $("btReportList");
-      const bodyEl = $("btReaderBody");
-      listEl.innerHTML = '<div class="muted-text" style="padding:14px;">正在读取回溯实验报告...</div>';
-      bodyEl.innerHTML = "";
+    async function syncBacktestArchiveCount() {
       try {
         const res = await apiGet("/api/backtest-docs");
         const docs = (res && res.docs) || [];
-        $("btTotalPill").textContent = String(docs.length);
+        state.backtestDocs = docs;
+        if ($("btTotalPill")) $("btTotalPill").textContent = String(docs.length);
+      } catch (_) {}
+    }
+
+    async function openBacktestArchiveModal() {
+      $("stratModalCard").classList.add("modal-wide");
+      $("stratModalTitle").textContent = "历史回溯实验归档";
+      $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:18px 0;">正在读取回溯实验报告...</div>';
+      $("strategyModal").classList.remove("hidden");
+      try {
+        const res = await apiGet("/api/backtest-docs");
+        const docs = (res && res.docs) || [];
+        state.backtestDocs = docs;
+        if ($("btTotalPill")) $("btTotalPill").textContent = String(docs.length);
         if (!docs.length) {
-          listEl.innerHTML = '<div class="muted-text" style="padding:14px;">暂无回溯实验报告</div>';
-          bodyEl.innerHTML = '<div class="muted-text" style="padding:24px;">点击右上角「一键策略回溯对比」或由 Agent 发起实验后，报告将自动沉淀至此。</div>';
+          $("stratModalBody").innerHTML = '<div class="muted-text" style="padding:20px 0;">暂无历史实验报告，点击「一键策略回溯对比」即可生成。</div>';
           return;
         }
-        const openDoc = (idx) => {
+        const renderDoc = (idx) => {
           const d = docs[idx];
-          listEl.querySelectorAll(".bt-list-item").forEach((el, i) => el.classList.toggle("active", i === idx));
-          $("btReaderTitle").textContent = d.title;
-          $("btReaderFile").textContent = d.filename;
-          bodyEl.innerHTML = renderMarkdownLite(d.content);
+          $("btArchiveReader").innerHTML = renderMarkdownLite(d.content);
+          $("stratModalBody").querySelectorAll(".bt-doc-tab").forEach((b, i) => b.classList.toggle("active", i === idx));
         };
-        listEl.innerHTML = docs
-          .map(
-            (d, i) => `
-            <button type="button" class="bt-list-item${i === 0 ? " active" : ""}" data-bti="${i}">
-              <span class="bt-idx">${i + 1}</span>
-              <div class="bt-item-text">
-                <strong>${d.title}</strong>
-                <span class="muted-text">${d.filename.replace(/\.md$/, "")}</span>
-              </div>
-            </button>`
-          )
-          .join("");
-        listEl.querySelectorAll(".bt-list-item").forEach((btn) => {
-          btn.addEventListener("click", () => openDoc(Number(btn.dataset.bti)));
+        $("stratModalBody").innerHTML = `
+          <div class="bt-doc-tabs">
+            ${docs.map((d, i) => `<button type="button" class="bt-doc-tab${i === 0 ? " active" : ""}" data-di="${i}">${i + 1}. ${d.title}</button>`).join("")}
+          </div>
+          <div id="btArchiveReader" class="bt-archive-reader"></div>
+        `;
+        $("stratModalBody").querySelectorAll(".bt-doc-tab").forEach((btn) => {
+          btn.addEventListener("click", () => renderDoc(Number(btn.dataset.di)));
         });
-        openDoc(0);
+        renderDoc(0);
       } catch (err) {
-        bodyEl.innerHTML = `<div class="muted-text" style="padding:24px;">读取回溯实验失败：${err}</div>`;
+        $("stratModalBody").innerHTML = `<div class="muted-text">读取失败：${err}</div>`;
       }
     }
 
-    async function loadStrategyLab(initialTab = "manage") {
+    async function loadStrategyLab() {
       if (state.view && state.view !== "view-strategy-lab") state.prevView = state.view;
       state.view = "view-strategy-lab";
       document.querySelectorAll(".view-pane").forEach((p) => p.classList.toggle("active", p.id === "view-strategy-lab"));
@@ -1781,27 +1769,30 @@
       $("sidebarTriageQueue").classList.add("hidden");
       $("dateBarWrap").classList.add("hidden");
       $("pageTitle").textContent = "策略研判空间";
-      switchLabTab(initialTab);
 
-      loadBacktestDocsInLab();
+      syncBacktestArchiveCount();
 
       const listContainer = $("labStrategyList");
-      listContainer.innerHTML = '<div class="muted-text" style="padding:18px 0;">正在加载全链路策略剧本...</div>';
+      listContainer.innerHTML = '<div class="muted-text" style="padding:18px 0;">正在加载全链路策略评估矩阵...</div>';
       try {
         const [res, rv] = await Promise.all([apiGet("/api/strategies"), apiGet("/api/daily-review").catch(() => null)]);
         const list = (res && res.strategies) || [];
+        const evalDate = res && res.eval_report_date;
+        if ($("labEvalDateMeta") && evalDate) {
+          $("labEvalDateMeta").textContent = `回测实绩来源：${evalDate} 多策略同窗口横向回测 · 切换后盘前/盘中/盘后同步生效`;
+        }
         const activeStr = (res && res.active_strategy) || "";
         const activeId = activeStr ? activeStr.split("@")[0] : (state.run && state.run.strategy && state.run.strategy.id) || "limit-up-tight";
 
-        // 顶部 Agent 研判推荐横幅（与盘后回溯同源）
+        // 顶部 Agent 研判推荐卡（与私有指标直接左右衔接）
         const rec = (rv && rv.ok && rv.strategy_recommendation) || null;
         if (rec) {
           const isSw = rec.action === "switch";
           $("labRecBadge").textContent = isSw ? "Agent 推荐切换" : "Agent 建议维持";
           $("labRecText").textContent = isSw
-            ? `基于 ${rv.review_date} 盘后模拟回溯，推荐尝试「${rec.strategy_name || rec.strategy_id} ${rec.version || ""}」：${rec.reason || ""}`
-            : `基于 ${rv.review_date} 盘后模拟回溯：${rec.reason || ""}`;
-          $("labRecSub").textContent = rec.market_pulse_note || "盘前标的、盘中作战与盘后模拟回溯均统一读取此处「当前生效」策略";
+            ? `推荐尝试「${rec.strategy_name || rec.strategy_id} ${rec.version || ""}」：${rec.reason || ""}`
+            : rec.reason || "当前策略与市场环境匹配度良好，建议继续沿用。";
+          $("labRecSub").textContent = `基于 ${rv.review_date} 模拟盘判卷与私有指标交叉验证`;
         }
 
         const renderLabCards = (curActiveId) => {
@@ -1817,10 +1808,19 @@
               const rawLastV = s.latest_version || (s.versions && s.versions[s.versions.length - 1]) || "v1.0";
               const ver = typeof rawLastV === "object" ? (rawLastV.version || "v1.0") : String(rawLastV);
               const ir = s.intraday_rules || {};
+              const ev = s.backtest_eval || null;
               const preTxt = ir.premarket_summary || s.description || "按策略 YAML 规则执行一筛与二筛";
               const trigTxt = ir.trigger_gain_pct != null && Number(ir.trigger_gain_pct) > 0 ? `硬红线 ≥+${ir.trigger_gain_pct}%` : "低吸不追高";
               const chaseTxt = ir.max_open_chase_pct != null ? `高开警戒 ≥+${ir.max_open_chase_pct}%` : "";
               const intraTxt = [ir.entry_discipline, ir.exit_discipline].filter(Boolean).join("；") || "按作战卡突破位介入、破防守位放弃";
+              const evalHtml = ev
+                ? `<div class="lab-eval-chips">
+                    <span class="lab-ev-chip">5日胜率 <b>${ev.win_5d}</b></span>
+                    <span class="lab-ev-chip">爆发≥7% <b>${ev.pop_7_5d}</b></span>
+                    <span class="lab-ev-chip">5日均收 <b class="${String(ev.avg_ret_5d).startsWith("+") ? "pct-up" : "pct-down"}">${ev.avg_ret_5d}</b></span>
+                    <span class="lab-ev-chip">盈亏比 <b>${ev.win_loss_ratio}</b></span>
+                   </div>`
+                : "";
               return `
                 <div class="strat-switch-card lab-strat-card${isActive ? " is-active" : ""}">
                   <div class="ssc-main">
@@ -1830,6 +1830,7 @@
                       ${isActive ? '<span class="ssc-active-pill">当前生效</span>' : isRec ? '<span class="ssc-rec-pill">Agent 推荐</span>' : '<span class="ssc-standby-pill">待切换</span>'}
                       ${s.market_regime ? `<span class="muted-text" style="font-size:12px;">适用：${s.market_regime}</span>` : ""}
                     </div>
+                    ${evalHtml}
                     <div class="lab-dual-rules">
                       <div class="lab-rule-col">
                         <span class="lab-rule-tag">盘前标的</span>
@@ -1945,8 +1946,8 @@
           alert("策略回溯对比失败：" + (res.error || "未知错误"));
           return;
         }
-        switchLabTab("exp");
-        await loadBacktestDocsInLab();
+        await loadStrategyLab();
+        await openBacktestArchiveModal();
       } catch (err) {
         alert("回溯对比请求失败：" + err);
       } finally {
@@ -1958,10 +1959,8 @@
     }
 
     $("btnRunCompareAll").addEventListener("click", () => triggerMultiStrategyCompare($("btnRunCompareAll")));
-    $("strategyBadge").addEventListener("click", () => loadStrategyLab("manage"));
-    $("btnLabManage").addEventListener("click", () => switchLabTab("manage"));
-    $("btnLabMarket").addEventListener("click", () => switchLabTab("market"));
-    $("btnLabExp").addEventListener("click", () => switchLabTab("exp"));
+    $("btnOpenBacktestArchive").addEventListener("click", () => openBacktestArchiveModal());
+    $("strategyBadge").addEventListener("click", () => loadStrategyLab());
     $("btnBackFromLab").addEventListener("click", () => {
       const target = state.prevView && state.prevView !== "view-strategy-lab" ? state.prevView : "view-triage";
       const nav = document.querySelector(`.side-nav-btn[data-view="${target}"]`);

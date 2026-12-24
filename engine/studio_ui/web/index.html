@@ -287,51 +287,50 @@
         </div>
       </section>
 
-      <!-- 独立整页：策略研判空间（策略管理与推荐 + 私有指标市场研判 + 策略回溯实验） -->
+      <!-- 独立整页：策略研判空间（无割裂 Tab：市场定性 × Agent 推荐 → 私有指标交叉验证 → 策略评估与全链路切换） -->
       <section id="view-strategy-lab" class="view-pane">
-        <div class="drill-wrap">
+        <div class="drill-wrap lab-unified-wrap">
           <div class="drill-header">
             <div class="drill-header-left">
               <button type="button" id="btnBackFromLab" class="btn btn-subtle btn-sm drill-back-btn">← 返回</button>
-              <div class="review-track-seg" role="tablist" aria-label="策略研判空间切换">
-                <button type="button" id="btnLabManage" class="review-track-btn active" data-labtab="manage">策略与推荐</button>
-                <button type="button" id="btnLabMarket" class="review-track-btn" data-labtab="market">市场研判</button>
-                <button type="button" id="btnLabExp" class="review-track-btn" data-labtab="exp">回溯实验 <span id="btTotalPill" class="lab-count-inline">0</span></button>
+              <div class="lab-head-title">
+                <strong>策略研判空间</strong>
+                <span class="muted-text">私有市场指标交叉验证 → Agent 推荐与回测评估</span>
               </div>
             </div>
-            <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm hidden">一键策略回溯对比</button>
-          </div>
-
-          <!-- Tab 1：策略管理与 Agent 推荐（覆盖盘前标的 + 盘中作战全链路） -->
-          <div id="labTabManage" class="lab-tab-pane">
-            <div id="labAgentRecBanner" class="pnl-advice-banner sim-rec-banner">
-              <div class="sim-rec-left">
-                <span id="labRecBadge" class="macro-badge">Agent 研判</span>
-                <div class="sim-rec-copy">
-                  <span id="labRecText" class="pnl-advice-text">正在同步盘后模拟回溯与多策略研判结论...</span>
-                  <span id="labRecSub" class="muted-text">盘前标的、盘中作战与盘后模拟回溯均统一读取此处「当前生效」策略</span>
-                </div>
-              </div>
+            <div class="lab-head-actions">
+              <button type="button" id="btnOpenBacktestArchive" class="btn btn-subtle btn-sm">历史实验归档 <span id="btTotalPill" class="lab-count-inline">0</span></button>
+              <button type="button" id="btnRunCompareAll" class="btn btn-primary btn-sm">一键策略回溯对比</button>
             </div>
-            <div id="labStrategyList" class="ssc-list lab-strat-scroll"></div>
           </div>
 
-          <!-- Tab 2：私有指标市场研判（顶部一眼看市场状态图标卡 + 热点板块热力图 + 二筛排除原因环图） -->
-          <div id="labTabMarket" class="lab-tab-pane hidden">
-            <div id="labMarketHero" class="lab-market-hero">
-              <div class="lmh-left">
-                <div id="labRegimeIcon" class="lmh-icon" aria-hidden="true"></div>
-                <div class="lmh-copy">
-                  <div class="lmh-title-row">
-                    <strong id="labRegimeLabel">--</strong>
-                    <span id="labRegimeDate" class="muted-text">--</span>
+          <div class="lab-unified-scroll">
+            <!-- 1. 顶部一眼看市场 × Agent 策略研判（双栏合一，因果直连） -->
+            <div class="lab-hero-grid">
+              <div id="labMarketHero" class="lab-market-hero">
+                <div class="lmh-top">
+                  <div class="lmh-left">
+                    <div id="labRegimeIcon" class="lmh-icon" aria-hidden="true"></div>
+                    <div class="lmh-copy">
+                      <strong id="labRegimeLabel">--</strong>
+                      <span id="labRegimeDate" class="muted-text">--</span>
+                    </div>
                   </div>
-                  <p id="labRegimeDesc" class="lmh-desc">--</p>
+                  <div id="labMarketKpis" class="lmh-kpis"></div>
                 </div>
+                <p id="labRegimeDesc" class="lmh-desc">--</p>
               </div>
-              <div id="labMarketKpis" class="lmh-kpis"></div>
+
+              <div id="labAgentRecBanner" class="lab-rec-hero">
+                <div class="lrh-head">
+                  <span id="labRecBadge" class="macro-badge">Agent 研判</span>
+                  <span id="labRecSub" class="muted-text">基于私有指标与模拟盘回溯</span>
+                </div>
+                <p id="labRecText" class="lrh-text">正在同步盘后模拟回溯与多策略研判结论...</p>
+              </div>
             </div>
 
+            <!-- 2. 私有指标交叉验证（初筛热点板块热力图 + 二筛排除原因环图，点击穿透看明细） -->
             <div id="topInsightsBar" class="top-insights-bar lab-insights-bar">
               <section id="sectorBox" class="callout-donut-panel hidden">
                 <div class="callout-panel-head">
@@ -349,22 +348,14 @@
                 <div id="bdDonutWrap" class="callout-svg-wrap"></div>
               </section>
             </div>
-          </div>
 
-          <!-- Tab 2：策略回溯实验（多策略横向回溯对比与历史实验报告） -->
-          <div id="labTabExp" class="bt-page-grid hidden">
-            <div class="triage-col-card">
-              <div class="triage-col-head">
-                <strong>实验报告</strong>
+            <!-- 3. 策略评估与全链路切换矩阵（回测实绩 + 盘前标的 + 盘中作战合一呈现） -->
+            <div class="lab-eval-section">
+              <div class="lab-eval-head">
+                <strong>策略评估与全链路剧本</strong>
+                <span id="labEvalDateMeta" class="muted-text">每套策略均覆盖盘前标的与盘中作战，切换后全站同步生效</span>
               </div>
-              <div id="btReportList" class="triage-col-body"></div>
-            </div>
-            <div class="triage-col-card bt-reader-card">
-              <div id="btReaderMeta" class="triage-col-head">
-                <strong id="btReaderTitle">请选择一份回溯实验报告</strong>
-                <span id="btReaderFile" class="muted-text"></span>
-              </div>
-              <div id="btReaderBody" class="bt-reader-body"></div>
+              <div id="labStrategyList" class="ssc-list"></div>
             </div>
           </div>
         </div>

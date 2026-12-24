@@ -140,10 +140,41 @@ class ArchoHandler(BaseHTTPRequestHandler):
 
             if path == "/api/strategies":
                 st_state = get_studio_ui_snapshot().get("state") or {}
+                strats = list_strategies()
+                # Strictly read-only: parse latest saved multi-strategy backtest comparison table if present
+                eval_map = {}
+                eval_report_date = None
+                try:
+                    import re
+                    bt_dir = Path(__file__).resolve().parent.parent.parent / "docs" / "backtests"
+                    if bt_dir.exists():
+                        comp_files = sorted(bt_dir.glob("*multi-strategy-compare.md"), reverse=True)
+                        if comp_files:
+                            eval_report_date = comp_files[0].name[:10]
+                            for ln in comp_files[0].read_text(encoding="utf-8").splitlines():
+                                if not ln.startswith("|") or "`" not in ln:
+                                    continue
+                                cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+                                m = re.search(r"`([a-z0-9\-]+)@", cells[0]) if cells else None
+                                if m and len(cells) >= 8:
+                                    eval_map[m.group(1)] = {
+                                        "signals": cells[1],
+                                        "win_5d": cells[2],
+                                        "pop_7_5d": cells[3],
+                                        "avg_ret_5d": cells[4],
+                                        "avg_mfe_5d": cells[5],
+                                        "avg_mae_5d": cells[6],
+                                        "win_loss_ratio": cells[7],
+                                    }
+                except Exception:
+                    pass
+                for s in strats:
+                    s["backtest_eval"] = eval_map.get(s["id"])
                 self._send_json({
                     "ok": True,
                     "active_strategy": st_state.get("active_strategy"),
-                    "strategies": list_strategies(),
+                    "eval_report_date": eval_report_date,
+                    "strategies": strats,
                 })
                 return
 

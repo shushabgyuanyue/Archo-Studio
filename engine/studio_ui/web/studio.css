@@ -1268,29 +1268,51 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .macro-lab-link:hover { background: #ececf0; color: var(--ink-primary); }
 .lab-market-hero {
-  display: flex; align-items: center; justify-content: space-between; gap: 18px;
-  padding: 16px 20px; border: 1px solid #e6e6ea; border-radius: 14px; background: #fbfbfc;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 18px; border: 1px solid #e6e6ea; border-radius: 14px; background: #fbfbfc;
 }
-.lmh-left { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
+.lmh-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.lmh-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .lmh-icon {
-  width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+  width: 40px; height: 40px; border-radius: 11px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: #f0f0f3; color: #3f3f46;
 }
-.lmh-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lmh-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .lmh-icon.is-weak { background: rgba(24, 122, 78, 0.10); color: #187a4e; }
 .lmh-icon.is-strong { background: rgba(201, 59, 59, 0.10); color: #c93b3b; }
-.lmh-copy { min-width: 0; }
-.lmh-title-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
-.lmh-title-row strong { font-size: 16px; font-weight: 700; color: var(--ink-primary); }
-.lmh-desc { margin: 0; font-size: 12.5px; color: var(--ink-secondary); line-height: 1.5; }
-.lmh-kpis { display: flex; gap: 16px; flex-shrink: 0; }
-.lmh-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 74px; text-align: right; }
-.lmh-kpi strong { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lmh-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lmh-copy strong { font-size: 15px; font-weight: 700; color: var(--ink-primary); }
+.lmh-desc { margin: 0; font-size: 12px; color: var(--ink-secondary); line-height: 1.5; }
+.lmh-kpis { display: flex; gap: 12px; flex-shrink: 0; }
+.lmh-kpi { display: flex; flex-direction: column; gap: 1px; min-width: 62px; text-align: right; }
+.lmh-kpi strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lab-unified-wrap { gap: 12px; }
+.lab-head-title { display: flex; align-items: baseline; gap: 10px; }
+.lab-head-title strong { font-size: 16px; font-weight: 700; }
+.lab-head-actions { display: flex; align-items: center; gap: 8px; }
+.lab-unified-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 4px; }
+.lab-hero-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+.lab-rec-hero {
+  display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  padding: 14px 18px; border: 1px solid #1c1d20; border-radius: 14px; background: #ffffff;
+}
+.lrh-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lrh-text { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-primary); font-weight: 550; }
+.lab-eval-section { display: flex; flex-direction: column; gap: 10px; }
+.lab-eval-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.lab-eval-head strong { font-size: 14px; font-weight: 650; }
+.lab-eval-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px; }
+.lab-ev-chip {
+  padding: 2px 9px; border-radius: 7px; background: #f4f4f6; border: 1px solid #ececf0;
+  font-size: 12px; color: var(--ink-secondary); font-variant-numeric: tabular-nums;
+}
+.lab-ev-chip b { color: var(--ink-primary); font-weight: 650; margin-left: 2px; }
 .lab-insights-bar {
-  margin: 0 !important; padding: 16px 18px !important;
+  margin: 0 !important; padding: 14px 16px !important;
   border: 1px solid #e6e6ea !important; border-radius: 14px !important; background: #ffffff;
 }
+.bt-archive-reader { max-height: 62vh; overflow-y: auto; padding-right: 4px; }
 @media (max-width: 960px) {
   .pool-insights-grid { grid-template-columns: minmax(0, 1fr); }
 }
