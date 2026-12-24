@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from core.backtest_engine import list_archives, run_strategy_backtest
+from core.daily_review_engine import build_daily_review_readonly
 from core.multi_strategy_backtest import run_multi_strategy_backtest_comparison
 from core.studio_agent_api import get_studio_ui_snapshot, studio_set_state
 from core.config import get_data_dir, list_strategies, load_config, load_strategy
@@ -237,6 +238,11 @@ class ArchoHandler(BaseHTTPRequestHandler):
                         "limit-up-tight@v1.0": run_strategy_backtest("limit-up-tight", "v1.0", save_archive=True),
                     }
                 self._send_json({"ok": True, "backtests": bundle, "archives": list_archives()})
+                return
+
+            if path == "/api/daily-review":
+                review_dt = qs.get("date", [None])[0]
+                self._send_json(build_daily_review_readonly(review_date=review_dt))
                 return
 
             if path == "/api/pnl":

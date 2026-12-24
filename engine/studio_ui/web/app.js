@@ -838,15 +838,102 @@
     });
   }
 
+  async function loadDailyReviewReadonly(reviewDate = null, latestAccountReturn = null) {
+    const qs = reviewDate ? `?date=${encodeURIComponent(reviewDate)}` : "";
+    try {
+      const rv = await apiGet(`/api/daily-review${qs}`);
+      if (!rv || !rv.ok) {
+        $("reviewDateMeta").textContent = (rv && rv.error) || "暂无收盘回溯数据";
+        $("reviewStockTableWrap").classList.add("hidden");
+        return;
+      }
+      const st = rv.strategy || {};
+      $("reviewDateMeta").textContent = `${rv.prev_date} 选股 → ${rv.review_date} 收盘判卷 · ${st.name || st.id} ${st.version || ""}`;
+
+      // 最近交易日快速切换药丸（仅显示最近 4 个有日线的交易日）
+      const dtWrap = $("reviewDatePickerWrap");
+      if (dtWrap && (rv.available_dates || []).length) {
+        dtWrap.innerHTML = rv.available_dates
+          .slice(0, 4)
+          .map((d) => `<button type="button" class="rv-dt-pill${d === rv.review_date ? " active" : ""}" data-rdt="${d}">${d}</button>`)
+          .join("");
+        dtWrap.querySelectorAll(".rv-dt-pill").forEach((b) => {
+          b.addEventListener("click", () => loadDailyReviewReadonly(b.dataset.rdt, latestAccountReturn));
+        });
+      }
+
+      const badgeCls = (g) =>
+        g && (g.includes("有效") || g.includes("抗跌")) ? "ac-badge ok" : g && (g.includes("偏弱") || g.includes("警告")) ? "ac-badge warn" : "ac-badge";
+
+      // 卡1: 策略是否有效
+      const sa = rv.strategy_audit || {};
+      $("acStratGrade").textContent = sa.grade || "--";
+      $("acStratGrade").className = badgeCls(sa.grade);
+      $("acStratNum").textContent = sa.red_rate_pct != null ? `收红 ${sa.red_rate_pct}%` : "--";
+      $("acStratDesc").textContent = sa.summary || "--";
+
+      // 卡2: 收益率对照
+      const stratRet = sa.avg_from_open_pct != null ? fmtPct(sa.avg_from_open_pct) : "--";
+      const acctRet = latestAccountReturn || "未录截图";
+      $("acRetNum").textContent = `策略 ${stratRet}`;
+      $("acRetNum").className = "ac-big-num " + pctClass(sa.avg_from_open_pct);
+      $("acRetDesc").textContent = `账户最新收益：${acctRet} · 重点池盘中均最高冲高 ${sa.avg_max_pop_pct != null ? fmtPct(sa.avg_max_pop_pct) : "--"}`;
+
+      // 卡3: 盘中排序效果
+      const ra = rv.ranking_audit || {};
+      $("acRankGrade").textContent = ra.grade || "--";
+      $("acRankGrade").className = badgeCls(ra.grade);
+      const t5 = ra.top5 || {};
+      $("acRankNum").textContent = t5.avg_from_open_pct != null ? `前5均收 ${fmtPct(t5.avg_from_open_pct)}` : "--";
+      $("acRankNum").className = "ac-big-num " + pctClass(t5.avg_from_open_pct);
+      $("acRankDesc").textContent = ra.summary || "--";
+
+      // 卡4: 作战卡指导价值
+      const ba = rv.battle_card_audit || {};
+      $("acBcGrade").textContent = ba.grade || "--";
+      $("acBcGrade").className = badgeCls(ba.grade);
+      $("acBcNum").textContent = `触发 ${ba.triggered_count || 0} / 避坑 ${ba.untriggered_count || 0}`;
+      $("acBcDesc").textContent = ba.summary || "--";
+
+      // 逐只对账表
+      const rows = rv.stock_rows || [];
+      const tbWrap = $("reviewStockTableWrap");
+      const tbody = $("reviewStockTableBody");
+      if (rows.length) {
+        tbWrap.classList.remove("hidden");
+        tbody.innerHTML = rows
+          .map((r) => `
+            <tr>
+              <td><div class="drill-stock-cell"><span class="drill-stock-name">${r.name}</span><span class="drill-stock-code">${r.symbol}</span></div></td>
+              <td style="text-align:right;font-variant-numeric:tabular-nums;">${r.open != null ? r.open.toFixed(2) : "--"} <span class="${pctClass(r.open_pct)}">${fmtPct(r.open_pct)}</span></td>
+              <td style="text-align:right;font-variant-numeric:tabular-nums;">${r.high != null ? r.high.toFixed(2) : "--"} <span class="muted-text">(${fmtPct(r.max_from_open_pct)})</span></td>
+              <td style="text-align:right;"><span class="pct-pill ${pctClass(r.close_pct)}">${fmtPct(r.close_pct)}</span></td>
+              <td style="text-align:right;font-weight:600;font-variant-numeric:tabular-nums;" class="${pctClass(r.from_open_pct)}">${fmtPct(r.from_open_pct)}</td>
+              <td style="text-align:right;font-variant-numeric:tabular-nums;">${r.breakout_price != null ? Number(r.breakout_price).toFixed(2) : "--"}${r.hit_breakout ? ' <span class="tq-tag tag-focus">触发</span>' : ""}</td>
+              <td style="text-align:right;font-variant-numeric:tabular-nums;">${r.stop_price != null ? Number(r.stop_price).toFixed(2) : "--"}${r.hit_stop ? ' <span class="tq-tag tag-anom">破位</span>' : ""}</td>
+              <td><span class="reason-tag">${r.verdict || "--"}</span></td>
+            </tr>
+          `)
+          .join("");
+      } else {
+        tbWrap.classList.add("hidden");
+      }
+    } catch (err) {
+      $("reviewDateMeta").textContent = `加载收盘回溯失败：${err}`;
+    }
+  }
+
   async function loadPnlReadonly() {
     const d = await apiGet("/api/pnl");
     if (!d.ok) return;
     const records = d.records || [];
     const logs = d.logs || [];
     const latest = records[0];
-    $("pnlReturnVal").textContent = (latest && latest.return_pct) || "未填写";
+    const latestRet = (latest && latest.return_pct) || null;
+    $("pnlReturnVal").textContent = latestRet || "未填写";
     $("pnlRatioVal").textContent = (latest && latest.win_loss_ratio) || "未填写";
     $("pnlPeriodVal").textContent = (latest && latest.period) || "未填写";
+    loadDailyReviewReadonly(null, latestRet);
 
     // 头顶操作建议（优先取最新语音复盘日志/盈亏记录里的操作建议，其次取连续收益系统建议）
     const an = d.analysis;

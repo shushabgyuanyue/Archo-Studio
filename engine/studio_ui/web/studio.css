@@ -426,6 +426,29 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 /* 轻量盈亏日志视图 */
 .pnl-light-wrap { flex: 1; overflow-y: auto; padding: 18px clamp(14px, 2vw, 28px); display: flex; flex-direction: column; gap: 16px; }
+.review-audit-section { display: flex; flex-direction: column; gap: 12px; }
+.review-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.review-sec-title-row { display: flex; align-items: baseline; gap: 10px; font-size: 14.5px; }
+.review-date-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.rv-dt-pill {
+  border: 1px solid var(--line-strong); background: #ffffff; color: var(--ink-secondary);
+  border-radius: 7px; padding: 3px 9px; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.rv-dt-pill:hover { background: #f4f4f6; color: var(--ink-primary); }
+.rv-dt-pill.active { background: #1c1d20; color: #ffffff; border-color: #1c1d20; }
+.audit-cards-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.audit-card {
+  border: 1px solid #e6e6ea; border-radius: 12px; padding: 12px 14px; background: #ffffff;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ac-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ac-label { font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
+.ac-badge { font-size: 11px; font-weight: 650; padding: 1px 7px; border-radius: 999px; background: #f2f2f5; color: #52525b; }
+.ac-badge.ok { background: var(--down-bg); color: var(--down); }
+.ac-badge.warn { background: var(--up-bg); color: var(--up); }
+.ac-big-num { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink-primary); }
+.ac-desc { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-secondary); }
+.review-table th, .review-table td { padding: 9px 12px; font-size: 12.5px; }
 .pnl-advice-banner {
   display: flex; align-items: center; gap: 10px;
   padding: 11px 14px; border-radius: 12px; background: #f8f8fa; border: 1px solid #e4e4e7;
