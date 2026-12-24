@@ -369,96 +369,119 @@
         </div>
       </section>
 
-      <!-- 收盘回溯与盈亏复盘视图（头顶操作建议 + 四维收盘回溯判卷 + 重点池逐只对账 + 账户收益与语音问答复盘） -->
+      <!-- 盈亏复盘视图：双链路（模拟盘·自动复盘 vs 实盘·人工复盘），各自按日期维度记录 -->
       <section id="view-pnl" class="view-pane">
         <div class="pnl-light-wrap">
-          <!-- 1. 头顶操作建议条 -->
-          <div id="pnlTopAdviceCard" class="pnl-advice-banner">
-            <span class="macro-badge">操作建议</span>
-            <span id="pnlTopAdviceText" class="pnl-advice-text">发送账户收益截图并开启 Agent Live 语音复盘，系统将以问答方式沉淀明日操作建议与收益归因。</span>
+          <!-- 顶部双链路切换条 -->
+          <div class="review-track-bar">
+            <div class="review-track-seg" role="tablist" aria-label="复盘链路切换">
+              <button type="button" id="btnTrackSim" class="review-track-btn active" data-track="sim">模拟盘 · 自动复盘</button>
+              <button type="button" id="btnTrackLive" class="review-track-btn" data-track="live">实盘 · 人工复盘</button>
+            </div>
+            <div id="reviewDatePickerWrap" class="review-date-pills"></div>
           </div>
 
-          <!-- 2. 收盘四维回溯判卷区（策略有效性 / 收益率对照 / 盘中排序效果 / 作战卡指导价值） -->
-          <div id="dailyReviewSection" class="review-audit-section">
-            <div class="review-sec-head">
-              <div class="review-sec-title-row">
-                <strong>收盘回溯判卷</strong>
-                <span id="reviewDateMeta" class="muted-text">--</span>
+          <!-- 链路 A：模拟盘 · 自动化收盘回溯复盘（无需上传收益截图，独立按日期判卷 + 策略切换推荐） -->
+          <div id="pnlTrackSim" class="review-track-pane">
+            <!-- 当下策略切换推荐条 -->
+            <div id="simStratRecBanner" class="pnl-advice-banner sim-rec-banner">
+              <div class="sim-rec-left">
+                <span id="simRecBadge" class="macro-badge">策略建议</span>
+                <div class="sim-rec-copy">
+                  <span id="simRecText" class="pnl-advice-text">正在评估当日模拟盘表现与策略适配度...</span>
+                  <span id="simRecPulse" class="muted-text"></span>
+                </div>
               </div>
-              <div id="reviewDatePickerWrap" class="review-date-pills"></div>
+              <button type="button" id="btnOpenStratSwitchFromReview" class="btn btn-subtle btn-sm hidden">去切换策略</button>
             </div>
 
-            <div id="auditCardsGrid" class="audit-cards-grid">
-              <div class="audit-card">
-                <div class="ac-head"><span class="ac-label">① 策略是否有效</span><span id="acStratGrade" class="ac-badge">--</span></div>
-                <strong id="acStratNum" class="ac-big-num">--</strong>
-                <p id="acStratDesc" class="ac-desc">--</p>
+            <div id="dailyReviewSection" class="review-audit-section">
+              <div class="review-sec-head">
+                <div class="review-sec-title-row">
+                  <strong>模拟盘收盘判卷</strong>
+                  <span id="reviewDateMeta" class="muted-text">--</span>
+                </div>
               </div>
-              <div class="audit-card">
-                <div class="ac-head"><span class="ac-label">② 收益率对照</span><span id="acRetBadge" class="ac-badge">策略 vs 账户</span></div>
-                <strong id="acRetNum" class="ac-big-num">--</strong>
-                <p id="acRetDesc" class="ac-desc">--</p>
-              </div>
-              <div class="audit-card">
-                <div class="ac-head"><span class="ac-label">③ 盘中排序效果</span><span id="acRankGrade" class="ac-badge">--</span></div>
-                <strong id="acRankNum" class="ac-big-num">--</strong>
-                <p id="acRankDesc" class="ac-desc">--</p>
-              </div>
-              <div class="audit-card">
-                <div class="ac-head"><span class="ac-label">④ 作战卡指导价值</span><span id="acBcGrade" class="ac-badge">--</span></div>
-                <strong id="acBcNum" class="ac-big-num">--</strong>
-                <p id="acBcDesc" class="ac-desc">--</p>
-              </div>
-            </div>
 
-            <!-- 昨日重点池逐只收盘对账表 -->
-            <div id="reviewStockTableWrap" class="drill-table-card hidden">
-              <table class="drill-table review-table">
-                <thead>
-                  <tr>
-                    <th>昨日重点标的</th>
-                    <th style="text-align:right;">今开</th>
-                    <th style="text-align:right;">最高 / 冲高</th>
-                    <th style="text-align:right;">收盘</th>
-                    <th style="text-align:right;">开盘买盈亏</th>
-                    <th style="text-align:right;">突破预警价</th>
-                    <th style="text-align:right;">防守价</th>
-                    <th>作战卡判卷</th>
-                  </tr>
-                </thead>
-                <tbody id="reviewStockTableBody"></tbody>
-              </table>
+              <div id="auditCardsGrid" class="audit-cards-grid">
+                <div class="audit-card">
+                  <div class="ac-head"><span class="ac-label">① 策略是否有效</span><span id="acStratGrade" class="ac-badge">--</span></div>
+                  <strong id="acStratNum" class="ac-big-num">--</strong>
+                  <p id="acStratDesc" class="ac-desc">--</p>
+                </div>
+                <div class="audit-card">
+                  <div class="ac-head"><span class="ac-label">② 模拟盘收益率</span><span id="acRetBadge" class="ac-badge">作战卡模拟</span></div>
+                  <strong id="acRetNum" class="ac-big-num">--</strong>
+                  <p id="acRetDesc" class="ac-desc">--</p>
+                </div>
+                <div class="audit-card">
+                  <div class="ac-head"><span class="ac-label">③ 盘中排序效果</span><span id="acRankGrade" class="ac-badge">--</span></div>
+                  <strong id="acRankNum" class="ac-big-num">--</strong>
+                  <p id="acRankDesc" class="ac-desc">--</p>
+                </div>
+                <div class="audit-card">
+                  <div class="ac-head"><span class="ac-label">④ 作战卡指导价值</span><span id="acBcGrade" class="ac-badge">--</span></div>
+                  <strong id="acBcNum" class="ac-big-num">--</strong>
+                  <p id="acBcDesc" class="ac-desc">--</p>
+                </div>
+              </div>
+
+              <!-- 模拟盘逐只成交与作战卡对账表 -->
+              <div id="reviewStockTableWrap" class="drill-table-card hidden">
+                <table class="drill-table review-table">
+                  <thead>
+                    <tr>
+                      <th>昨日重点标的</th>
+                      <th style="width:104px;white-space:nowrap;">模拟动作</th>
+                      <th style="text-align:right;">今开</th>
+                      <th style="text-align:right;">最高 / 冲高</th>
+                      <th style="text-align:right;">收盘</th>
+                      <th style="text-align:right;">模拟盈亏</th>
+                      <th style="text-align:right;">突破预警价</th>
+                      <th style="text-align:right;">防守价</th>
+                      <th>作战卡判卷</th>
+                    </tr>
+                  </thead>
+                  <tbody id="reviewStockTableBody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
 
-          <!-- 3. 我的账户收益与连续曲线 -->
-          <div class="pnl-header">
-            <div class="pnl-metrics">
-              <div class="pnl-stat"><span class="pnl-stat-label">账户最新收益</span><strong id="pnlReturnVal" class="pnl-stat-value">--</strong></div>
-              <div class="pnl-stat-sep"></div>
-              <div class="pnl-stat"><span class="pnl-stat-label">盈亏比</span><strong id="pnlRatioVal" class="pnl-stat-value">--</strong></div>
-              <div class="pnl-stat-sep"></div>
-              <div class="pnl-stat"><span class="pnl-stat-label">统计区间</span><span id="pnlPeriodVal" class="pnl-stat-period">--</span></div>
+          <!-- 链路 B：实盘 · 人工复盘（上传账户收益截图 + Agent Live 语音问答，按日期维度沉淀） -->
+          <div id="pnlTrackLive" class="review-track-pane hidden">
+            <div id="pnlTopAdviceCard" class="pnl-advice-banner">
+              <span class="macro-badge">实盘建议</span>
+              <span id="pnlTopAdviceText" class="pnl-advice-text">发送账户收益截图并开启 Agent Live 语音复盘，系统将以问答方式沉淀明日操作建议与收益归因。</span>
             </div>
-            <span id="pnlContinuousBadge" class="status-pill">暂无连续收益记录</span>
-          </div>
 
-          <div id="pnlCurveCard" class="pnl-curve-card hidden">
-            <div class="pnl-curve-head">
-              <div>
-                <strong>收益变化与原因分析</strong>
-                <span id="pnlReviewHint" class="muted-text" style="margin-left:8px;"></span>
+            <div class="pnl-header">
+              <div class="pnl-metrics">
+                <div class="pnl-stat"><span class="pnl-stat-label">账户最新收益</span><strong id="pnlReturnVal" class="pnl-stat-value">--</strong></div>
+                <div class="pnl-stat-sep"></div>
+                <div class="pnl-stat"><span class="pnl-stat-label">盈亏比</span><strong id="pnlRatioVal" class="pnl-stat-value">--</strong></div>
+                <div class="pnl-stat-sep"></div>
+                <div class="pnl-stat"><span class="pnl-stat-label">统计区间</span><span id="pnlPeriodVal" class="pnl-stat-period">--</span></div>
               </div>
-              <div id="pnlCurveMeta" class="muted-text"></div>
+              <span id="pnlContinuousBadge" class="status-pill">暂无连续收益记录</span>
             </div>
-            <canvas id="pnlCurveCanvas" class="pnl-curve-canvas"></canvas>
-            <div id="pnlAttributionList" class="pnl-attr-list"></div>
-          </div>
 
-          <!-- 4. Agent Live 语音问答复盘日志 -->
-          <div class="pnl-logs-section">
-            <div class="pnl-sec-title">语音问答复盘日志</div>
-            <div id="operationLogList" class="operation-log-list"></div>
+            <div id="pnlCurveCard" class="pnl-curve-card hidden">
+              <div class="pnl-curve-head">
+                <div>
+                  <strong>实盘收益变化与原因分析</strong>
+                  <span id="pnlReviewHint" class="muted-text" style="margin-left:8px;"></span>
+                </div>
+                <div id="pnlCurveMeta" class="muted-text"></div>
+              </div>
+              <canvas id="pnlCurveCanvas" class="pnl-curve-canvas"></canvas>
+              <div id="pnlAttributionList" class="pnl-attr-list"></div>
+            </div>
+
+            <div class="pnl-logs-section">
+              <div class="pnl-sec-title">Agent Live 语音问答复盘日志</div>
+              <div id="operationLogList" class="operation-log-list"></div>
+            </div>
           </div>
         </div>
       </section>

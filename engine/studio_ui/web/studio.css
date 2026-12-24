@@ -1216,6 +1216,23 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .sdet-sec-title { font-size: 12px; font-weight: 650; color: var(--ink-secondary); margin-bottom: 6px; }
 .sdet-md { max-height: 220px; overflow-y: auto; padding-right: 4px; }
+.review-track-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.review-track-seg {
+  display: inline-flex; padding: 3px; border-radius: 10px; background: #f2f2f5; border: 1px solid #e6e6ea; gap: 3px;
+}
+.review-track-btn {
+  border: 0; background: transparent; color: var(--ink-secondary);
+  padding: 6px 14px; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all .12s ease;
+}
+.review-track-btn:hover { color: var(--ink-primary); }
+.review-track-btn.active { background: #1c1d20; color: #ffffff; }
+.review-track-pane { display: flex; flex-direction: column; gap: 16px; }
+.sim-rec-banner { max-width: none; justify-content: space-between; align-items: center; gap: 14px; }
+.sim-rec-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.sim-rec-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.review-table .tq-tag { white-space: nowrap; }
 @media (max-width: 960px) {
   .pool-insights-grid { grid-template-columns: minmax(0, 1fr); }
 }

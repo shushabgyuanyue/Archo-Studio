@@ -14,9 +14,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .config import get_data_dir
+from .config import get_data_dir, list_strategies
 from .local_kline_store import get_kline_db_path
-from .market_pulse import _is_limit_up
+from .market_pulse import _is_limit_up, compute_market_pulse_readonly
 from .run_service import _load_index_readonly, _read_json_readonly, _run_path
 
 
@@ -181,13 +181,29 @@ def build_daily_review_readonly(
         hit_brk = brk is not None and b["high"] >= float(brk)
         hit_stp = stp is not None and b["low"] <= float(stp)
         open_below_stp = stp is not None and b["open"] < float(stp)
-        if hit_brk:
-            verdict = f"触发突破({brk:.2f})，最高冲+{b['max_from_open_pct']:.1f}%"
+        if hit_brk and not open_below_stp:
+            sim_action = "触发买入"
+            sim_entry = round(max(b["open"], float(brk)), 2)
+            sim_ret = round((b["close"] / sim_entry - 1.0) * 100.0, 2)
+            sim_max = round((b["high"] / sim_entry - 1.0) * 100.0, 2)
+            verdict = f"触发突破({float(brk):.2f})，模拟买 {sim_entry:.2f}，最高 +{sim_max:.1f}%"
         elif open_below_stp:
-            verdict = f"竞价破防守({stp:.2f})，按纪律放弃"
+            sim_action = "破位放弃"
+            sim_entry = None
+            sim_ret = None
+            sim_max = None
+            verdict = f"竞价破防守({float(stp):.2f})，按纪律放弃"
         elif hit_stp:
-            verdict = f"未破突破位且盘中破防守({stp:.2f})"
+            sim_action = "空仓观望"
+            sim_entry = None
+            sim_ret = None
+            sim_max = None
+            verdict = f"未破突破位且盘中破防守({float(stp):.2f})"
         else:
+            sim_action = "空仓观望"
+            sim_entry = None
+            sim_ret = None
+            sim_max = None
             verdict = "未触及突破预警，按纪律观望"
 
         row = {
@@ -209,6 +225,10 @@ def build_daily_review_readonly(
             "hit_breakout": hit_brk,
             "hit_stop": hit_stp,
             "is_limit_up": b["is_limit_up"],
+            "sim_action": sim_action,
+            "sim_entry_price": sim_entry,
+            "sim_close_ret_pct": sim_ret,
+            "sim_max_ret_pct": sim_max,
             "verdict": verdict,
         }
         stock_rows.append(row)
@@ -315,6 +335,91 @@ def build_daily_review_readonly(
         rank_grade = "样本偏少"
         rank_summary = f"全市场可买竞价≥7%共 {len(scored_queue)} 只，开盘买均收 {all_q_agg['avg_from_open_pct']:+.2f}%，封板率 {all_q_agg['lu_rate_pct']}%。"
 
+    # --- 模拟盘严格按作战卡执行的汇总收益率（无需上传实盘截图即可独立运行） ---
+    sim_trades = [r for r in valid_focus if r.get("sim_action") == "触发买入" and r.get("sim_close_ret_pct") is not None]
+    if n_f == 0:
+        sim_return_pct = None
+        sim_max_pop_pct = None
+        discipline_alpha = None
+        sim_summary = f"{prev_dt} 无重点池样本，当日模拟盘空仓。"
+    elif sim_trades:
+        sim_return_pct = round(sum(r["sim_close_ret_pct"] for r in sim_trades) / len(sim_trades), 2)
+        sim_max_pop_pct = round(sum(r["sim_max_ret_pct"] for r in sim_trades) / len(sim_trades), 2)
+        discipline_alpha = round(sim_return_pct - avg_from_open, 2) if avg_from_open is not None else None
+        sim_summary = (
+            f"按作战卡模拟成交 {len(sim_trades)} 只（空仓避开 {n_f - len(sim_trades)} 只），"
+            f"模拟收盘 {sim_return_pct:+.2f}%（盘中最高 +{sim_max_pop_pct:.2f}%），"
+            f"较盲目开盘全买（{avg_from_open:+.2f}%）超额 {discipline_alpha:+.2f}%。"
+        )
+    else:
+        sim_return_pct = 0.0
+        sim_max_pop_pct = 0.0
+        discipline_alpha = round(0.0 - avg_from_open, 2) if avg_from_open is not None else None
+        sim_summary = (
+            f"重点池 {n_f} 只均未触及突破预警，模拟盘严格空仓 0.00%，"
+            f"较盲目开盘全买（{avg_from_open:+.2f}%）躲过 {abs(discipline_alpha or 0.0):.2f}% 回撤。"
+        )
+
+    # --- 基于当日盘面脉搏 + 模拟盘判卷，给出「当下可尝试切换的策略」建议 ---
+    cur_strat_id = ((prev_run or {}).get("strategy") or {}).get("id") or "limit-up-tight"
+    all_strats_map = {s["id"]: s for s in list_strategies()}
+    pulse = compute_market_pulse_readonly(target_dt, data_dir=data_dir)
+    prem = pulse.get("next_day_avg_pct") if pulse.get("ok") else None
+    blast = pulse.get("blown_rate_pct") if pulse.get("ok") else None
+
+    def _strat_pick(sid: str, reason: str, action: str = "switch") -> Dict[str, Any]:
+        meta_s = all_strats_map.get(sid) or {}
+        vers = meta_s.get("versions") or []
+        raw_v = meta_s.get("latest_version") or (vers[-1] if vers else "v1.0")
+        ver = raw_v.get("version", "v1.0") if isinstance(raw_v, dict) else str(raw_v)
+        return {
+            "action": action,
+            "strategy_id": sid,
+            "strategy_name": meta_s.get("name") or sid,
+            "version": ver,
+            "reason": reason,
+            "market_pulse_note": (
+                f"当日大盘脉搏：昨涨停溢价 {prem:+.2f}% · 炸板率 {blast:.1f}%"
+                if (prem is not None and blast is not None)
+                else ""
+            ),
+        }
+
+    if strat_grade == "今日有效" and rank_grade != "高开过热警告":
+        strat_rec = _strat_pick(
+            cur_strat_id,
+            f"当前策略今日收红 {red_rate}%、模拟收盘 {sim_return_pct:+.2f}%，市场承接与策略匹配度良好，建议继续沿用。",
+            action="keep",
+        )
+    elif rank_grade == "高开过热警告" or (blast is not None and blast >= 35.0) or (prem is not None and prem < 0.0):
+        # 退潮 / 高开砸盘 / 炸板偏高：建议切向分歧反包或缩量低吸
+        if cur_strat_id != "limit-up-pullback" and "limit-up-pullback" in all_strats_map and (prem is None or prem >= -1.0):
+            strat_rec = _strat_pick(
+                "limit-up-pullback",
+                f"当前一致高开易被砸盘（前5均收 {top5_agg['avg_from_open_pct']:+.2f}%），可尝试切换「首板分歧反包」避开一致性追高、博弈分歧转一致溢价；防守型也可选「缩量回踩均线企稳」。"
+                if top5_agg.get("avg_from_open_pct") is not None
+                else "当前短线追高容错率偏低，建议尝试切换「首板分歧反包」博弈弱转强，或切换「缩量回踩均线企稳」防守。",
+            )
+        elif cur_strat_id != "bottom-volume-rebound" and "bottom-volume-rebound" in all_strats_map:
+            strat_rec = _strat_pick(
+                "bottom-volume-rebound",
+                "当前短线溢价转负、追高吃面风险大，建议尝试切换「缩量回踩均线企稳」以低吸防守为主，控制回撤。",
+            )
+        else:
+            strat_rec = _strat_pick(cur_strat_id, "当前退潮窗口宜控仓观望，严格按作战卡突破位轻仓试错。", action="keep")
+    elif strat_grade == "今日偏弱":
+        alt_id = "ma-bull-breakout" if cur_strat_id != "ma-bull-breakout" and "ma-bull-breakout" in all_strats_map else "limit-up-pullback"
+        strat_rec = _strat_pick(
+            alt_id,
+            f"当前策略今日偏弱（重点池收红 {red_rate}%），若连板接力持续降温，可尝试切换趋势/分歧类策略观察风格轮动。",
+        )
+    else:
+        strat_rec = _strat_pick(
+            cur_strat_id,
+            "当前盘面中性分化，可先维持原策略并严守作战卡突破/防守纪律，待情绪明朗后再切换。",
+            action="keep",
+        )
+
     return {
         "ok": True,
         "review_date": target_dt,
@@ -326,6 +431,16 @@ def build_daily_review_readonly(
             "version": ((prev_run or {}).get("strategy") or {}).get("version") or "",
             "run_id": (prev_run or {}).get("run_id"),
         },
+        "paper_trading": {
+            "executed_count": len(sim_trades),
+            "skipped_count": max(0, n_f - len(sim_trades)),
+            "sim_return_pct": sim_return_pct,
+            "sim_max_pop_pct": sim_max_pop_pct,
+            "blind_open_return_pct": avg_from_open,
+            "discipline_alpha_pct": discipline_alpha,
+            "summary": sim_summary,
+        },
+        "strategy_recommendation": strat_rec,
         "strategy_audit": {
             "grade": strat_grade,
             "summary": strat_summary,
